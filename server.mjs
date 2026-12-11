@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'compare-2-2026-12-11';
+const BUILD = 'renewals-all-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -577,7 +577,9 @@ async function handleApi(req, res, url) {
       if (a.next_date && b.next_date) return a.next_date.localeCompare(b.next_date);
       return (a.remaining_sessions || 99) - (b.remaining_sessions || 99);
     });
-    return sendJson(res, 200, { date: today, days, rows: dueRows, count: dueRows.length, watched: rows.length });
+    // rows = what needs attention now; all = every active subscription with its
+    // own remaining count, so a screen can show a student's balance on demand.
+    return sendJson(res, 200, { date: today, days, rows: dueRows, all: rows, count: dueRows.length, watched: rows.length });
   }
 
   /* ---- new-student follow-up: leads, trials, who still has not enrolled ---- */
