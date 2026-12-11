@@ -281,6 +281,25 @@ try {
   check('it carries the days left and the next date', mineRen && mineRen.days_left <= 7 && !!mineRen.next_date, mineRen);
   check('nothing further out than the window is listed', (ren.data.rows || []).every((r) => r.days_left == null || r.days_left <= 7), ren.data.rows);
 
+  /* ---- the secretary's today board ---- */
+  const boardEmpty = await A('/api/today-board');
+  check('the today board answers with the three lists', boardEmpty.status === 200 && Array.isArray(boardEmpty.data.absences) && Array.isArray(boardEmpty.data.dues) && Array.isArray(boardEmpty.data.makeups), boardEmpty.data && boardEmpty.data.counts);
+  const todayIso = boardEmpty.data.date;
+  const boardGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة لوحة اليوم', teacher_id: teacher.data.id, weekdays: ['السبت'], starts_at: '08:00', ends_at: '10:00', default_fee: 250, center_percent: 25 } });
+  const boardStudent = await A('/api/students', { method: 'POST', body: { name: 'طالب اللوحة', guardian_name: 'ولي اللوحة', guardian_phone: '01000000006', groups: [{ group_id: boardGroup.data.id, fee: 250 }] } });
+  const attRes = await A('/api/attendance/' + encodeURIComponent(boardGroup.data.id), { method: 'POST', body: { session_date: todayIso, records: [{ student_id: boardStudent.data.id, status: 'absent' }] } });
+  check('the absence is recorded', attRes.status === 200 && attRes.data.saved === 1, attRes.data);
+  const boardInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: boardStudent.data.id, group_id: boardGroup.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 250 }], due_date: todayIso } });
+  check('an invoice can be raised for the board test', boardInv.status === 200, boardInv.data);
+  const board = await A('/api/today-board');
+  const absRow = (board.data.absences || []).find((r) => r.student_id === boardStudent.data.id);
+  check("today's absence shows on the board", !!absRow && absRow.group_name === 'مجموعة لوحة اليوم', absRow);
+  const dueRow = (board.data.dues || []).find((r) => r.student_id === boardStudent.data.id);
+  check('the unpaid invoice shows as owed money', !!dueRow && dueRow.balance === 250, dueRow);
+  const mkRow = (board.data.makeups || []).find((r) => r.student_id === boardStudent.data.id);
+  check('the absence is owed as a make-up session', !!mkRow && mkRow.absences === 1, mkRow);
+  check('the board totals the money owed', board.data.counts.dues_total >= 250, board.data.counts);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);
@@ -417,9 +436,9 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 10, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 11, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
-  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 3, invoicesAfter.data && invoicesAfter.data.length);
+  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 4, invoicesAfter.data && invoicesAfter.data.length);
 
   const rename = await adminGet('/admin/rename', {
     method: 'POST',
