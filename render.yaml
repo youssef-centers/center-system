@@ -15,6 +15,7 @@ services:
     name: center-system
     runtime: docker
     plan: free
+    region: frankfurt
     healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
