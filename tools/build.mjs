@@ -321,6 +321,9 @@ work = work.replace('</body>', '<script>\n' + POLISH + '\n</script>\n</body>');
 const GROUP_ADD = fs.readFileSync('/downloads/center-system/tools/group-add.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + GROUP_ADD + '\n</script>\n</body>');
 
+const TODAY_PANEL = fs.readFileSync('/downloads/center-system/tools/today-panel.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + TODAY_PANEL + '\n</script>\n</body>');
+
 /* ---------------- 5. split the bundle so the shell paints first ---------------- */
 // something on screen before the app script runs
 work = work.replace('<div id="app"></div>',
