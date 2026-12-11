@@ -981,6 +981,17 @@ a{color:#7fb6f5}</style>
     return res.end();
   }
 
+  if (url.pathname === '/admin/backup-now' && req.method === 'POST') {
+    if (state !== 'ok') { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('forbidden'); }
+    try {
+      const { runBackupOnce } = await import('./core/backup.mjs');
+      const out = await runBackupOnce((m) => console.log('[backup] ' + m));
+      return sendJson(res, 200, { ok: true, ...out });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: e && e.message ? e.message : 'unknown' });
+    }
+  }
+
   if (url.pathname === '/admin/plan' && req.method === 'POST') {
     const body = await readForm(req);
     const centerId = String(body.center_id || '');
