@@ -63,3 +63,7 @@
 .sidebar > .small.muted{display:none}
 
 .data-table td,.data-table th{white-space:nowrap}
+
+/* dense tables: a little tighter so nothing wraps or scrolls sideways */
+.tbl-students td,.tbl-students th,.t-inv td,.t-inv th,.t-pay td,.t-pay th,.t-grp td,.t-grp th,.t-pinv td,.t-pinv th{padding:10px 8px}
+.tbl-students td,.t-inv td,.t-pay td,.t-grp td,.t-pinv td{font-size:11.5px}
