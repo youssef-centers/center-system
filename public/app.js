@@ -2132,14 +2132,20 @@ boot();
     return { extra: '', cls: '' };
   }
 
+  function count(n, one, two, few) {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    return n + ' ' + few;
+  }
+
   function render(data) {
     const list = data.sessions || [];
     const openCount = Number(data.open || 0);
     const head = '<div class="ses-head">' +
       '<div><h3>حصص النهاردة · ' + esc(data.day || '') + '</h3>' +
-      '<p class="small muted">' + (list.length ? (list.length + ' حصة في الجدول · ' + (data.closed || 0) + ' متسجلة') : 'مفيش حصص في جدول النهاردة') + '</p></div>' +
+      '<p class="small muted">' + (list.length ? (count(list.length, 'حصة واحدة', 'حصتين', 'حصص') + ' في الجدول · ' + count(Number(data.closed || 0), 'واحدة متسجلة', 'اتنين متسجلين', 'متسجلة')) : 'مفيش حصص في جدول النهاردة') + '</p></div>' +
       (openCount
-        ? '<div class="ses-alert"><span class="ses-dot"></span>فاضل <strong>' + openCount + '</strong> ' + (openCount === 1 ? 'حصة' : 'حصص') + ' من غير تسجيل</div>'
+        ? '<div class="ses-alert"><span class="ses-dot"></span>فاضل <strong>' + openCount + '</strong> ' + (openCount === 1 ? 'حصة' : openCount === 2 ? 'حصتين' : 'حصص') + ' من غير تسجيل</div>'
         : '<div class="ses-done">كل حصص النهاردة متسجلة</div>') +
       '</div>';
 
