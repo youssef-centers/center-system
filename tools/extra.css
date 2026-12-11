@@ -157,3 +157,5 @@ html[data-scale="1.1"] .app-shell{zoom:1.08}
 .lead-actions{display:flex;gap:8px;align-items:center;white-space:nowrap}
 .link-btn.danger{color:#a32020}
 @media (max-width:760px){.t-leads{font-size:12px}.lead-actions{flex-direction:column;align-items:flex-start}}
+.t-leads td{padding-top:11px;padding-bottom:11px}
+.t-leads .lead-due{margin-top:4px;white-space:nowrap}
