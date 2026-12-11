@@ -186,6 +186,33 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- adding students straight into a group ---- */
+  const clashGroup = await A('/api/groups', { method: 'POST', body: { name: 'كيمياء السبت المتقدم', teacher_id: teacher.data.id, weekdays: ['السبت'], starts_at: '11:00', ends_at: '13:00', default_fee: 450, center_percent: 25 } });
+  check('second group at an overlapping time', clashGroup.status === 200, clashGroup);
+
+  const cand = await A('/api/groups/' + encodeURIComponent(clashGroup.data.id) + '/candidates?q=' + encodeURIComponent('أحمد'));
+  check('candidates search finds the student', cand.status === 200 && cand.data.students.length >= 1, cand.data);
+  const found = (cand.data.students || []).find((x) => x.name === 'أحمد محمود');
+  check('candidate carries the time clash of the other group', found && found.clash && found.clash.includes('كيمياء السبت'), found);
+
+  const addRes = await A('/api/groups/' + encodeURIComponent(clashGroup.data.id) + '/students', { method: 'POST', body: { student_ids: [sid, sid] } });
+  check('adding twice in one call adds once and reports the duplicate', addRes.status === 200 && addRes.data.added.length === 1 && addRes.data.skipped.length === 1, addRes.data);
+  check('the clash is reported as a warning, not silently', (addRes.data.warnings || []).some((w) => w.id === sid), addRes.data.warnings);
+
+  const groupAfter = await A('/api/groups');
+  const clashNow = groupAfter.data.find((g) => g.id === clashGroup.data.id);
+  check('the group count went up', clashNow && Number(clashNow.student_count) === 1, clashNow && clashNow.student_count);
+
+  const removeRes = await A('/api/groups/' + encodeURIComponent(clashGroup.data.id) + '/students/remove', { method: 'POST', body: { student_ids: [sid] } });
+  check('undo removes the enrolment', removeRes.status === 200 && removeRes.data.removed.length === 1, removeRes.data);
+  const groupAfterRemove = (await A('/api/groups')).data.find((g) => g.id === clashGroup.data.id);
+  check('the group count went back down', Number(groupAfterRemove.student_count) === 0, groupAfterRemove.student_count);
+
+  const createdInGroup = await A('/api/groups/' + encodeURIComponent(clashGroup.data.id) + '/students/new', { method: 'POST', body: { name: 'سلمى جمال' } });
+  check('a brand-new student can be created from the group', createdInGroup.status === 200 && createdInGroup.data.student.code, createdInGroup.data);
+  const groupWithNew = (await A('/api/groups')).data.find((g) => g.id === clashGroup.data.id);
+  check('the new student is enrolled in that same step', Number(groupWithNew.student_count) === 1, groupWithNew.student_count);
+
   /* ---- numbering prefixes and hidden screens ---- */
   const pref = await A('/api/settings', { method: 'POST', body: { code_prefix: 'ALX-', invoice_prefix: 'F-2026-', font_family: 'system', font_scale: '1.1', hidden_sections: ['inventory', 'expenses'] } });
   check('look settings saved', pref.status === 200 && pref.data.code_prefix === 'ALX-', pref.data);
@@ -245,7 +272,7 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 5, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 6, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
   check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 3, invoicesAfter.data && invoicesAfter.data.length);
 

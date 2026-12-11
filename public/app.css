@@ -334,3 +334,23 @@ html[data-font="system"] body{font-family:"Segoe UI",Tahoma,Arial,system-ui,-app
 html[data-font="serif"] body{font-family:Georgia,"Times New Roman","Traditional Arabic","Amiri",serif!important}
 html[data-scale="0.9"] .app-shell{zoom:.92}
 html[data-scale="1.1"] .app-shell{zoom:1.08}
+
+/* add-students sheet */
+.add-head{margin-bottom:6px}
+.add-hint{margin-bottom:10px}
+.add-results{max-height:290px;overflow:auto;margin:4px 0 10px}
+.add-row{display:flex;align-items:center;gap:10px;width:100%;text-align:right;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px;cursor:pointer;transition:border-color .15s var(--ease),background .15s var(--ease)}
+.add-row:hover:not([disabled]){border-color:var(--primary);background:#f7fbff}
+.add-row[disabled]{opacity:.6;cursor:default}
+.add-who{display:flex;flex-direction:column;flex:1;min-width:0}
+.add-who strong{font-size:13.5px}
+.add-state{font-size:11.5px}
+.add-plus{width:24px;height:24px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;font-weight:800;font-size:16px;flex:none}
+.add-session{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+.add-count{font-size:13px;margin-bottom:6px}
+.added-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:92px;overflow:auto}
+.added-chip{display:inline-flex;align-items:center;gap:6px;background:var(--primary-soft);color:#1f4a72;border-radius:999px;padding:4px 6px 4px 10px;font-size:12px}
+.added-chip button{border:0;background:#ffffffaa;color:#1f4a72;width:18px;height:18px;border-radius:50%;cursor:pointer;line-height:1}
+.add-bulk{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:6px}
+.add-bulk textarea{width:100%;border:1px solid #d9e2ed;border-radius:9px;padding:9px;font:inherit;font-size:12.5px;resize:vertical}
+.add-bulk-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
