@@ -1,0 +1,1729 @@
+window.__DEFAULT_BRAND={manifest:document.querySelector('link[rel=manifest]').getAttribute('href'),i192:document.querySelector('link[rel=icon]').getAttribute('href'),a180:document.querySelector('link[rel=apple-touch-icon]').getAttribute('href')};
+;
+
+/* Server-backed API: same calls the app always made, now over HTTP. */
+window.DEMO = (function () {
+  let settings = {};
+  async function api(path, opts) {
+    opts = opts || {};
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: opts.body,
+      credentials: 'same-origin',
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || 'تعذر تنفيذ الطلب. جرّب تاني.');
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  const ENTITY_LABELS = { user: 'مستخدم', group: 'مجموعة', student: 'طالب', enrollment: 'اشتراك',
+  attendance: 'حضور وغياب', payment: 'دفعة', invoice: 'فاتورة', expense: 'مصروف', grade: 'درجة',
+  inventory: 'صنف مخزون', stocktake: 'جرد', session: 'حصة', closing: 'إغلاق مالي' };
+  return {
+    api: api,
+    entityLabels: ENTITY_LABELS,
+    hasStorage: true,
+    getSettings: function () { return settings; },
+    centerName: function () { return settings.center_name || 'السنتر'; },
+    loadSettings: async function () {
+      try { settings = await api('/api/settings'); } catch (e) { settings = {}; }
+      return settings;
+    },
+    saveSettings: async function (patch) {
+      settings = await api('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
+      return settings;
+    },
+  };
+})();
+
+;
+
+(function () {
+  var banner = document.getElementById('demo-banner');
+  var has = !!(window.DEMO && window.DEMO.hasStorage);
+  banner.innerHTML = has
+    ? 'نظام إدارة السنتر — البيانات محفوظة على السيرفر'
+    : 'نظام إدارة السنتر';
+  function setBannerHeight() {
+    document.documentElement.style.setProperty('--demo-banner-h', banner.offsetHeight + 'px');
+  }
+  setBannerHeight();
+  window.addEventListener('resize', setBannerHeight);
+})();
+
+;
+
+'use strict';
+const $ = (s, root=document) => root.querySelector(s);
+const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+const pad2 = (n) => String(n).padStart(2, '0');
+const TODAY_ISO = (function () { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); })();
+const CURRENT_MONTH = TODAY_ISO.slice(0, 7);
+const state = {groupLookup:{}, user:null, center:null, csrf:'', page:'dashboard', groups:[], teachers:[], students:[], invoices:[], attendance:[], stocktakes:[], users:[], reportData:null, reportMonth:'', attendanceGroup:'', attendanceDate:TODAY_ISO, editingStudent:null, editingGroup:null, editingUser:null, studentId:null, studentProfile:null, groupsDayFilter:'', groupsQuery:'', studentDraft:{}, gradesGroup:'', gradesMonth:'', gradesExam:'', gradesMax:null, mobileNav:false, toastTimer:null};
+const ROLE = {owner:'مدير السنتر', secretary:'السكرتارية', teacher:'معلم', parent:'ولي أمر', student:'طالب'};
+const WEEKDAYS = ['السبت','الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة'];
+const PAY_METHOD = {cash:'نقدي', instapay:'إنستاباي', bank_transfer:'تحويل بنكي', card:'بطاقة', other:'أخرى'};
+
+const ICONS = {
+  dashboard:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>',
+  students:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c0-3.4 2.9-6.1 6.5-6.1s6.5 2.7 6.5 6.1"/></svg>',
+  groups:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M2.8 20c0-3.2 2.8-5.8 6.2-5.8s6.2 2.6 6.2 5.8"/><path d="M16.4 5.6a3 3 0 0 1 0 5.8"/><path d="M18 20c0-2.2-.9-4.1-2.4-5.3"/></svg>',
+  attendance:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.5h6"/><rect x="4" y="4.5" width="16" height="16" rx="3.2"/><path d="m8.4 12.4 2.6 2.6 4.6-5"/></svg>',
+  finance:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="12" cy="12" r="2.4"/><path d="M6 12h.01M18 12h.01"/></svg>',
+  expenses:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 8v8"/><path d="m8.8 12.8 3.2 3.2 3.2-3.2"/></svg>',
+  inventory:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 8.2 12 3.5 3.5 8.2v7.6L12 20.5l8.5-4.7V8.2Z"/><path d="m3.5 8.2 8.5 4.7 8.5-4.7"/><path d="M12 12.9v7.6"/></svg>',
+  users:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8.5" r="3.2"/><path d="M3.8 20c0-3.2 2.8-5.8 6.2-5.8s6.2 2.6 6.2 5.8"/><path d="M18.5 9.5v4M16.5 11.5h4"/></svg>',
+  messages:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.6a8.4 8.4 0 0 1-12.3 7.5L3.5 20.5l1.4-5.2A8.4 8.4 0 1 1 21 11.6Z"/></svg>',
+  audit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 1.9"/></svg>',
+  reports:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20.5h17"/><rect x="5.5" y="11" width="3.4" height="6.6" rx="1.2"/><rect x="10.3" y="6.5" width="3.4" height="11.1" rx="1.2"/><rect x="15.1" y="13.2" width="3.4" height="4.4" rx="1.2"/></svg>',
+  parent:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 10.2V20h12v-9.8"/><path d="M10 20v-5h4v5"/></svg>',
+  alert:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2 21 19.3H3L12 4.2Z"/><path d="M12 10v4.2"/><path d="M12 16.6h.01"/></svg>',
+  trend:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 16.5 5.2-5.2 3.6 3.6L20 7.5"/><path d="M15.2 7.5H20v4.8"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.6"/><path d="m15.8 15.8 4.2 4.2"/></svg>',
+  menu:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  calendar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10.5h17"/></svg>',
+  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  wallet:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5A2.5 2.5 0 0 1 6 6h12.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2.5 2.5 0 0 1-2.5-2.5v-8Z"/><path d="M3.5 9.5h17"/><path d="M16.5 14h2"/></svg>'
+};
+const ico = (name, cls) => '<span class="ico ' + (cls || '') + '">' + (ICONS[name] || ICONS.dashboard) + '</span>';
+
+const NAV = {
+  owner:[['dashboard','dashboard','الرئيسية'],['students','students','الطلاب'],['groups','groups','المجموعات'],['attendance','attendance','الحضور والغياب'],['grades','reports','إدخال الدرجات'],['finance','finance','التحصيل والمتأخرات'],['wallet','wallet','محافظ المعلمين'],['expenses','expenses','المصروفات'],['inventory','inventory','المخزون والجرد'],['users','users','المستخدمون'],['messages','messages','رسائل واتساب'],['audit','audit','سجل المراقبة'],['reports','reports','التقارير'],['settings','settings','الإعدادات']],
+  secretary:[['dashboard','dashboard','الرئيسية'],['students','students','الطلاب'],['groups','groups','المجموعات'],['attendance','attendance','الحضور والغياب'],['grades','reports','إدخال الدرجات'],['finance','finance','التحصيل والمتأخرات'],['wallet','wallet','محافظ المعلمين'],['expenses','expenses','المصروفات'],['inventory','inventory','المخزون والجرد'],['messages','messages','رسائل واتساب']],
+  teacher:[['dashboard','dashboard','الرئيسية'],['groups','groups','مجموعاتي'],['attendance','attendance','الحضور والغياب'],['wallet','wallet','محفظتي'],['grades','reports','إدخال الدرجات']],
+  student:[['my-grades','trend','درجاتي']],
+  parent:[['parent','parent','أبنائي']]
+};
+const TITLES = Object.fromEntries(Object.values(NAV).flatMap(x=>x.map(([id,,name])=>[id,name])));
+const h = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const timeRange = (a,b) => `<span class="time-range" dir="ltr">${h(a)}–${h(b)}</span>`;
+const money = v => (v===null || v===undefined) ? '—' : `${Number(v||0).toLocaleString('en-US')} ج.م`;
+const asDate = v => { if(!v) return null; const s=String(v); const d=/^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+'T00:00:00'):new Date(v); return isNaN(d.getTime())?null:d; };
+const fmtDate = v => { const d=asDate(v); return d?`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`:'—'; };
+const fmtTime = v => { const d=asDate(v); if(!d) return '—'; const t=d.toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'}); return `${fmtDate(d)}، ${t}`; };
+const fmtMonth = v => { if(!v) return '—'; const d=asDate(String(v)+'-01'); return d?d.toLocaleDateString('ar-EG-u-nu-latn',{month:'long',year:'numeric'}):String(v); };
+const escAttr = h;
+
+async function api(path, opts={}) { return window.DEMO.api(path, opts); }
+function demoConfirm(){return true;}
+function toast(message, error=false) {
+  const el=$('#toast'); if(!el)return;
+  el.textContent=message; el.className=`toast show${error?' error':''}`;
+  clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.className='toast',3400);
+}
+function pageHead(title, sub='', actions='') { return `<div class="page-head"><div><h1>${h(title)}</h1><p>${h(sub)}</p></div><div class="head-actions">${actions}</div></div>`; }
+function panel(title, body, actions='') { return `<section class="panel"><div class="panel-head"><h2>${title}</h2>${actions}</div>${body}</section>`; }
+function foldPanel(title, body, open) { return `<details class="panel collapsible"${open?' open':''}><summary>${title}</summary><div class="fold-body">${body}</div></details>`; }
+function table(headers, rows, empty='لا توجد بيانات لعرضها حاليًا.', cls='') {
+  if(!rows.length) return `<div class="empty">${empty||'لا توجد بيانات لعرضها حاليًا.'}</div>`;
+  return `<div class="table-wrap ${cls?('tbl '+cls):''}"><table class="data-table"><thead><tr>${headers.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(x=>`<td>${x ?? ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function badge(text, type='gray') { return `<span class="badge badge-${type}">${h(text)}</span>`; }
+function modal(title, body, actions='') {
+  const old=$('.modal-backdrop'); if(old) old.remove();
+  $('#app').insertAdjacentHTML('beforeend',`<div class="modal-backdrop" data-modal-backdrop><div class="modal" role="dialog" aria-modal="true"><h2>${title}</h2>${body}${actions?`<div class="modal-foot">${actions}</div>`:''}</div></div>`);
+  $('[data-modal-backdrop]').addEventListener('click',e=>{if(e.target.matches('[data-modal-backdrop]'))closeModal();});
+  try{$('.modal-backdrop')?.scrollIntoView({block:'start'});}catch(e){}
+}
+function closeModal(){ window._qrActive?.(); window._qrStream?.getTracks().forEach(t=>t.stop()); window._qrStream=null; $('.modal-backdrop')?.remove(); }
+function btn(text, action, type='secondary', extra=''){return `<button class="btn btn-${type}" data-action="${action}" ${extra}>${text}</button>`;}
+function shell(content) {
+  const nav=(NAV[state.user.role]||NAV.secretary);
+  $('#app').innerHTML=`<div class="app-shell">
+    <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
+    <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="nav-label">القائمة الرئيسية</div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div></aside><main class="main" id="main">${content}</main></div></div>`;
+}
+async function boot(){
+  try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
+  catch { renderLogin(); }
+}
+function renderLogin(){
+  $('#app').innerHTML=`<div class="login-shell"><section class="login-visual">${brandMark()}<div class="login-center">${h(centerNameNow())}</div><h1>إدارة سنترك<br>من مكان واحد.</h1><p>منصة موحدة لإدارة الطلاب والمجموعات والحضور والتحصيل المالي، مع سجل واضح لكل إجراء.</p></section><section class="login-panel"><form class="login-card" id="login-form">${brandMark("margin-bottom:22px")}<h2>تسجيل الدخول</h2><p>أدخل بيانات حسابك للمتابعة إلى لوحة التحكم.</p><div class="field"><label for="username">اسم المستخدم</label><input id="username" name="username" autocomplete="username" required autofocus placeholder="اسم المستخدم"></div><div class="field"><label for="password">كلمة المرور</label><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="كلمة المرور"></div><div class="field"><label for="center_code">رمز السنتر (اختياري إذا كان اسم المستخدم فريدًا)</label><input id="center_code" name="center_code" autocomplete="organization" placeholder="رمز السنتر"></div><button class="btn btn-primary" style="width:100%;margin-top:12px" type="submit">دخول إلى النظام</button><p class="small muted" style="margin-top:18px">لبيانات الدخول الأولية، راجع مسؤول إعداد النظام.</p></form></section></div>`;
+}
+async function login(form){
+  const fd=new FormData(form);
+  try { const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),center_code:fd.get('center_code')||null})});state.user=r.user;state.csrf=r.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';else state.page='dashboard';const m=await api('/api/auth/me');state.center=m.center;await renderPage(); }
+  catch(e){toast(e.message,true);}
+}
+async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}state.user=null;state.csrf='';renderLogin();}
+async function navigate(page){state.page=page;state.mobileNav=false;await renderPage();}
+async function renderPage(){
+  let html='';
+  try{
+    switch(state.page){
+      case 'dashboard': html=await dashboardPage(); break;
+      case 'student': html=await studentProfilePage(); break;
+      case 'parent': html=await parentPage(); break;
+      case 'students': html=await studentsPage(); break;
+      case 'groups': html=await groupsPage(); break;
+      case 'attendance': html=await attendancePage(); break;
+      case 'finance': html=await financePage(); break;
+      case 'expenses': html=await expensesPage(); break;
+      case 'inventory': html=await inventoryPage(); break;
+      case 'users': html=await usersPage(); break;
+      case 'audit': html=await auditPage(); break;
+      case 'reports': html=await reportsPage(); break;
+      case 'grades': html=await gradesPage(); break;
+      case 'my-grades': html=await myGradesPage(); break;
+      case 'messages': html=await messagesPage(); break;
+      case 'settings': html=await settingsPage(); break;
+      case 'wallet': html=await walletPage(); break;
+      default: state.page='dashboard'; html=await dashboardPage();
+    }
+  }catch(e){if(!state.user){renderLogin();return;}html=`<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">${h(e.message)}</p><button class="btn btn-secondary" data-action="refresh">إعادة المحاولة</button></div>`;}
+  shell(html);
+  if(state.page==='students') drawEnrollmentPricing();
+  if(state.page==='users') toggleUserSubject();
+}
+async function dashboardPage(){
+  const d=await api('/api/dashboard');
+  const isTeacher=state.user.role==='teacher';
+  const stat=(label,value,icon,foot='')=>`<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${ico(icon)}</span></div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
+  const recent=d.recent_audit?.length?d.recent_audit.map(a=>`<div class="audit-line"><span class="audit-dot"></span><div><strong>${h(a.actor_name)} — ${h(a.action)}</strong><p>${h(ENTITY_LABELS[a.entity_type]||a.entity_type)} · ${fmtTime(a.created_at)}</p></div></div>`).join(''):'<div class="empty">لا توجد عمليات مسجلة بعد.</div>';
+  const topStats=`<div class="grid stats-grid">${stat('الطلاب النشطون',Number(d.students).toLocaleString('en-US'),'students','إجمالي الطلاب النشطين')}${stat('المجموعات النشطة',Number(d.groups).toLocaleString('en-US'),'groups','المجموعات الحالية')}${isTeacher?'':stat('تحصيل الشهر',money(d.revenue_month),'wallet','المبالغ المسجلة فعليًا')+stat('المتأخرات',money(d.outstanding),'alert','على الفواتير المفتوحة')}</div>`;
+  const moreStats=isTeacher
+    ?`<div class="grid stats-grid">${stat('غياب اليوم',Number(d.absences_today).toLocaleString('en-US'),'calendar','حالات الغياب المسجلة')}</div>`
+    :`<div class="grid stats-grid">${stat('مصروفات الشهر',money(d.expenses_month),'expenses','المصروفات المسجلة')}${stat('صافي الحركة',money(d.net_month),'trend','التحصيل ناقص المصروفات')}${stat('طلاب عليهم مستحقات',Number(d.unpaid_students).toLocaleString('en-US'),'audit','بحسب الفواتير المفتوحة')}${stat('غياب اليوم',Number(d.absences_today).toLocaleString('en-US'),'calendar','حالات الغياب المسجلة')}</div>`;
+  const shortcuts=isTeacher
+    ?`<button class="btn btn-secondary" data-page="attendance">${ico('attendance')} تسجيل الحضور</button><button class="btn btn-secondary" data-page="grades">${ico('reports')} إدخال الدرجات</button><button class="btn btn-secondary" data-page="wallet">${ico('wallet')} محفظتي</button>`
+    :`<button class="btn btn-secondary" data-page="students">${ico('students')} تسجيل طالب جديد</button><button class="btn btn-secondary" data-page="attendance">${ico('attendance')} تسجيل الحضور</button><button class="btn btn-secondary" data-page="grades">${ico('reports')} إدخال الدرجات</button><button class="btn btn-secondary" data-page="finance">${ico('wallet')} تسجيل دفعة</button><button class="btn btn-secondary" data-page="groups">${ico('groups')} إنشاء مجموعة</button>`;
+  const passForm=`<div class="divider"></div><h3 style="font-size:14px">تغيير كلمة المرور</h3><form id="change-password-form" class="grid"><div class="field"><label>كلمة المرور الحالية</label><input name="current_password" type="password" required></div><div class="field"><label>كلمة المرور الجديدة (8 حروف على الأقل)</label><input name="new_password" type="password" minlength="8" required></div><button class="btn btn-primary">تحديث كلمة المرور</button></form><div class="divider"></div><p class="small muted">تظهر بيانات كل مستخدم وفق صلاحيات دوره، والبيانات محفوظة على هذا المتصفح — نسخة تجريبية.</p>`;
+  const panels=isTeacher
+    ?`<div class="grid content-grid">${panel('اختصارات العمل',`<div class="grid">${shortcuts}</div>`+passForm)}</div>`
+    :`<div class="grid content-grid">${panel('آخر نشاط بالنظام',recent)}${panel('اختصارات العمل',`<div class="grid">${shortcuts}</div>`+passForm)}</div>`;
+  return pageHead('الرئيسية',`نظرة عامة على ${state.center?.name||'السنتر'} · رمز السنتر: ${state.center?.center_code||'—'}`)+topStats+moreStats+(isTeacher?'':arrearsPanel(d.arrears))+panels;
+}
+function dayMonthAr(v){
+  const d=asDate(v);if(!d)return '—';
+  return d.getDate()+' '+(MONTHS_AR[d.getMonth()]||'');
+}
+function invoiceWord(n){return n===1?'فاتورة واحدة':n===2?'فاتورتين':n+' فواتير';}
+function arrearsPanel(a){
+  if(!a)return '';
+  const lateBadge=d=>d>=30?badge(d+' يوم','red'):d>=10?badge(d+' يوم','amber'):badge(d+' يوم','gray');
+  const rows=(a.students||[]).map(s=>`<div class="arrears-row">
+    <div class="ar-main"><div class="ar-name">${h(s.name)} <span class="small muted">${h(s.code)}</span></div>
+      <div class="ar-meta">${h(s.guardian_name||'ولي الأمر غير مسجل')}${s.guardian_phone?' · <span dir="ltr">'+h(s.guardian_phone)+'</span>':''}</div>
+      <div class="ar-meta">${h(s.groups_label||'')}</div></div>
+    <div class="ar-amount"><span class="money">${money(s.balance)}</span><small>${invoiceWord(s.invoices)} · ${h(s.periods_label)}</small></div>
+    <div class="ar-due">${lateBadge(s.days)}<small>مستحق من ${dayMonthAr(s.since)}</small></div>
+    <div class="ar-act">${s.guardian_phone?`<button class="btn btn-secondary btn-sm" data-action="wa-msg" data-wa-msg="${escAttr(s.student_id)}">${ico('messages')} رسالة واتساب</button>`:'<span class="ar-nophone">مفيش رقم مسجل · سجّله من ملف الطالب</span>'}</div>
+  </div>`).join('');
+  const head=`<div class="arrears-head"><div class="arrears-total"><span>إجمالي المتأخرات</span><strong class="money">${money(a.total)}</strong><small>${a.count} طالب عليهم متأخرات · ${invoiceWord(a.invoices)}</small></div>
+    <div class="arrears-actions"><button class="btn btn-primary" data-action="wa-bulk"${a.count?'':' disabled'}>${ico('messages')} إرسال للكل</button><button class="btn btn-ghost" data-page="finance">كل الفواتير</button></div></div>`;
+  const body=a.count?`<div class="arrears-list">${rows}</div><p class="arrears-foot">المتأخر = فاتورة لسه متسددتش بعد تاريخ استحقاقها. أيام التأخير محسوبة من أقدم فاتورة مستحقة على الطالب.</p>`:'<div class="empty">مفيش متأخرات حاليًا.</div>';
+  return panel(`المتأخرات (${a.count})`,head+body);
+}
+async function waMessageModal(studentId){
+  const a=await api('/api/finance/arrears');
+  const s=(a.students||[]).find(x=>x.student_id===studentId);
+  if(!s)throw new Error('مفيش متأخرات على الطالب ده حاليًا.');
+  const to=`${h(s.guardian_name||'ولي الأمر')}${s.guardian_phone?' · <span dir="ltr">'+h(s.guardian_phone)+'</span>':''}`;
+  const body=`<p class="small muted" style="margin:0 0 10px;line-height:1.9">للطالب <strong>${h(s.name)}</strong> (${h(s.code)}) · واتساب ${to}</p><div class="wa-preview">${h(s.message)}</div>${s.guardian_phone?'':`<p class="small" style="margin:10px 0 0;color:var(--red);line-height:1.8">مفيش رقم واتساب مسجل لولي الأمر في ملف الطالب. سجّل الرقم من ملف الطالب الأول.</p>`}${s.guardian_phone&&!s.link?`<p class="small" style="margin:10px 0 0;color:#a66b08;line-height:1.8">نسخة تجريبية — الأرقام وهمية، مفيش إرسال حقيقي. استخدم «نسخ الرسالة».</p>`:''}`;
+  const foot=`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button><button class="btn btn-secondary" data-action="copy-msg" data-text="${escAttr(s.message)}">نسخ الرسالة</button>${s.link?`<a class="btn btn-primary" href="${escAttr(s.link)}" target="_blank" rel="noopener">فتح واتساب</a>`:''}`;
+  modal('رسالة واتساب',body,foot);
+}
+async function waBulkModal(){
+  const a=await api('/api/finance/arrears');
+  if(!a.count)throw new Error('مفيش متأخرات حاليًا.');
+  const items=(a.students||[]).map(s=>`<div class="wa-item">
+    <div class="wa-item-top"><strong>${h(s.name)} <span class="small muted">${h(s.code)}</span></strong>${s.link?`<a class="btn btn-primary btn-sm" href="${escAttr(s.link)}" target="_blank" rel="noopener">فتح واتساب</a>`:s.guardian_phone?`<button class="btn btn-secondary btn-sm" data-action="copy-msg" data-text="${escAttr(s.message)}">نسخ الرسالة</button>`:'<span class="badge badge-amber">مفيش رقم مسجل</span>'}</div>
+    <div class="small muted">${money(s.balance)} · متأخر ${s.days} يومًا${s.guardian_phone?' · <span dir="ltr">'+h(s.guardian_phone)+'</span>':''}</div>
+    <details><summary>عرض الرسالة</summary><div class="wa-msg">${h(s.message)}</div></details></div>`).join('');
+  modal(`رسائل المتأخرات (${a.count})`,`<div class="notice">نسخة تجريبية — الأرقام وهمية، مفيش إرسال حقيقي. كل رسالة جاهزة للمعاينة والنسخ، والإرسال الحقيقي بيتم من واتساب بعد ما تراجعها.</div><div class="wa-list">${items}</div>`,`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>`);
+}
+async function copyText(text){
+  try{await navigator.clipboard.writeText(text);toast('تم نسخ الرسالة');return;}catch(e){}
+  const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();
+  try{document.execCommand('copy');toast('تم نسخ الرسالة');}catch(e){toast('تعذر النسخ، انسخ النص يدويًا',true);}
+  ta.remove();
+}
+async function myGradesPage(){
+  const d=await api('/api/student/grades');
+  const pctBadge=p=>p===null?badge('—','gray'):p>=85?badge(p+'%','green'):p>=70?badge(p+'%','blue'):p>=50?badge(p+'%','amber'):badge(p+'%','red');
+  const stat=(label,value,icon,foot='')=>`<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${ico(icon)}</span></div><div class="stat-value">${value}</div>${foot?`<div class="stat-foot">${foot}</div>`:''}</div>`;
+  const head=pageHead('درجاتي',[d.student.name,d.student.grade,d.student.code?'كود '+d.student.code:''].filter(Boolean).join(' · '));
+  if(!d.grades.length){
+    const msg=d.missing?'مفيش ملف طالب مرتبط بالحساب ده حاليًا. راجع إدارة السنتر.':'لسه مفيش درجات متسجلة باسمك. أول ما المدرس يسجل درجاتك هتظهر هنا.';
+    return head+panel('لا توجد درجات مسجلة',`<div class="empty">${msg}</div>`);
+  }
+  const delta=d.delta;
+  const deltaText=delta===null?'—':(delta>0?'+':'')+delta+' نقطة';
+  const examWord=n=>n===1?'امتحان':n===2?'امتحانين':n<=10?'امتحانات':'امتحان';
+  const stats=`<div class="grade-stats">${stat('المتوسط العام',d.overall+'%','trend',`من ${d.total_exams} ${examWord(d.total_exams)}`)}${stat('عدد الامتحانات',String(d.total_exams),'reports',`${d.subjects} مواد`)}${stat('متوسط آخر شهر',d.latest.average+'%','calendar',d.latest.label)}${stat('التطور من الشهر اللي فات',deltaText,delta===null?'dashboard':(delta<0?'alert':'trend'),d.previous?`مقارنة بـ ${d.previous.label}`:'أول شهر مسجل')}</div>`;
+  const asc=d.months.slice().reverse();
+  const trend=asc.map((m,i)=>{
+    const prev=i?asc[i-1].average:null;
+    const dl=(m.average!==null&&prev!==null)?Math.round((m.average-prev)*10)/10:null;
+    const cls=m.average>=85?'is-good':m.average>=60?'':'is-weak';
+    const dlHtml=dl===null?'':`<span class="trend-delta ${dl<0?'down':''}">${dl>0?'▲ +':dl<0?'▼ ':'='}${dl===0?'بدون تغيير':dl+' نقطة'}</span>`;
+    return `<div class="trend-row"><span class="trend-month">${h(m.label)}${dlHtml}</span><div class="trend-track"><div class="trend-fill ${cls}" style="width:${Math.max(4,Math.min(100,Number(m.average)||0))}%"></div></div><span class="trend-pct">${m.average}%</span></div>`;
+  }).join('');
+  const monthBlocks=d.months.map(m=>`<div class="month-block"><div class="month-head"><strong>${h(m.label)}</strong><span class="small muted">${m.count} ${examWord(m.count)} · المتوسط <span class="num">${m.average}%</span></span></div>${m.exams.map(g=>`<div class="grade-line"><div class="grow"><div class="exam-title">${h(g.exam_title)}</div><div class="exam-meta">${h(g.group_name)}</div></div><span class="exam-score">${Number(g.score).toLocaleString('en-US')} / ${Number(g.max_score).toLocaleString('en-US')}</span>${pctBadge(g.percentage)}</div>`).join('')}</div>`).join('');
+  const subjects=d.groups.length?`<div class="pill-tabs" style="margin-bottom:12px">${d.groups.map(g=>`<span class="badge badge-blue">${h(g.subject||g.name)}</span>`).join('')}</div>`:'';
+  return head+stats+panel('تطور المستوى شهر بشهر',`<div class="trend-list">${trend}</div><p class="small muted" style="margin:12px 0 0">النسبة محسوبة من الدرجة الكاملة لكل امتحان، والشهور مرتبة من الأقدم للأحدث.</p>`)+panel('امتحاناتي',subjects+monthBlocks)+`<p class="small muted">حساب الطالب بيعرض الدرجات بس. الحضور والمستحقات بتظهر لولي الأمر من حسابه.</p>`;
+}
+async function gradesPage(){
+  const groups=await getGroups();
+  const head=pageHead('إدخال الدرجات','اختار المجموعة والشهر، اكتب اسم الامتحان ودرجته الكاملة، وسجّل درجة كل طالب.');
+  if(!groups.length)return head+panel('لا توجد مجموعات','أنشئ مجموعة أولًا لتسجيل درجات طلابها.');
+  if(!state.gradesGroup||!groups.some(g=>g.id===state.gradesGroup))state.gradesGroup=groups[0].id;
+  if(!state.gradesMonth)state.gradesMonth=CURRENT_MONTH;
+  const data=await api(`/api/grades?group_id=${encodeURIComponent(state.gradesGroup)}&month=${encodeURIComponent(state.gradesMonth)}`);
+  const exam=state.gradesExam||'';
+  const savedFor=sid=>data.grades.find(x=>x.student_id===sid&&x.exam_title===exam);
+  const rows=data.students.map(s=>{const ex=savedFor(s.student_id);return `<div class="grade-line"><div class="grow"><div class="exam-title">${h(s.name)}</div><div class="exam-meta">${h(s.code)}${ex?` · مسجّل ${Number(ex.score).toLocaleString('en-US')} من ${Number(ex.max_score).toLocaleString('en-US')}`:''}</div></div><div class="field"><input class="grade-score" data-student="${s.student_id}" type="number" min="0" step="0.5" inputmode="decimal" placeholder="—" value="${ex?ex.score:''}" aria-label="درجة ${h(s.name)}"></div></div>`;}).join('');
+  const chips=data.exams.length?`<div class="toolbar" style="margin-bottom:12px"><span class="small muted">امتحانات محفوظة:</span>${data.exams.map(t=>{const mx=data.grades.filter(x=>x.exam_title===t).reduce((a,x)=>Math.max(a,Number(x.max_score)),0);return `<button type="button" class="btn btn-secondary btn-sm" data-grade-exam="${h(t)}" data-grade-max="${mx}">${h(t)}</button>`;}).join('')}${exam?`<button type="button" class="btn btn-ghost btn-sm" data-grade-exam="" data-grade-max="">إلغاء التحديد</button>`:''}</div>`:'';
+  const picker=`<div class="form-grid" style="margin-bottom:16px"><div class="field"><label>المجموعة</label><select id="grade-group">${groups.map(g=>`<option value="${g.id}" ${g.id===state.gradesGroup?'selected':''}>${h(g.name)} — ${h(g.days_label||g.weekday||'')}</option>`).join('')}</select></div><div class="field"><label>الشهر</label><input id="grade-month" type="month" value="${h(state.gradesMonth)}"></div></div>`;
+  const form=`<form id="grade-form"><div class="form-grid"><div class="field"><label>اسم الامتحان *</label><input name="exam_title" required placeholder="مثال: امتحان الشهر" value="${h(exam)}"></div><div class="field"><label>الدرجة الكاملة *</label><input name="max_score" type="number" min="1" step="1" required value="${state.gradesMax||30}"></div></div><div class="divider"></div>${rows||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}<div class="form-actions"><button class="btn btn-primary"${data.students.length?'':' disabled'}>حفظ الدرجات</button><span class="small muted">${data.students.length} طالب · ${h(data.group.name)} · ${h(data.month_label)}</span></div><p class="small muted">الخانات الفاضية مش بتتحفظ. لو عايز تمسح درجة اتسجلت، امسحها من قايمة الدرجات المسجلة تحت.</p></form>`;
+  const recRows=data.grades.slice().sort((a,b)=>String(a.student_name).localeCompare(String(b.student_name),'ar')||String(a.exam_title).localeCompare(String(b.exam_title),'ar'));
+  const recorded=recRows.length?recRows.map(g=>`<div class="grade-line"><div class="grow"><div class="exam-title">${h(g.student_name)}</div><div class="exam-meta">${h(g.student_code)} · ${h(g.exam_title)} · أدخلها ${h(g.entered_by_name||'—')}</div></div><span class="exam-score">${Number(g.score).toLocaleString('en-US')} / ${Number(g.max_score).toLocaleString('en-US')}</span>${badge(g.percentage+'%',g.percentage>=85?'green':g.percentage>=70?'blue':g.percentage>=50?'amber':'red')}<button class="link-btn danger-link" data-del-grade="${g.id}">حذف</button></div>`).join(''):'<div class="empty">لا توجد درجات مسجلة لهذه المجموعة في هذا الشهر.</div>';
+  return head+picker+panel('إدخال درجات',chips+form)+panel(`الدرجات المسجلة في ${h(data.month_label)} (${data.grades.length})`,recorded);
+}
+async function submitGrades(form){
+  const d=serializeForm(form);
+  const scores=$$('.grade-score').map(el=>({student_id:el.dataset.student,score:el.value===''?null:Number(el.value)}));
+  const title=String(d.exam_title||'').trim();
+  if(!title)throw new Error('اكتب اسم الامتحان.');
+  const max=Number(d.max_score||0);
+  if(!(max>0))throw new Error('الدرجة الكاملة لازم تكون أكبر من صفر.');
+  if(!scores.filter(s=>s.score!==null).length)throw new Error('اكتب درجة طالب واحد على الأقل.');
+  const r=await api('/api/grades',{method:'POST',body:JSON.stringify({group_id:state.gradesGroup,exam_month:state.gradesMonth,exam_title:title,max_score:max,scores})});
+  state.gradesExam=title;state.gradesMax=max;
+  toast(`تم حفظ ${r.saved} درجة`);await renderPage();
+}
+async function deleteGrade(id){
+  if(!demoConfirm('حذف الدرجة؟'))return;
+  await api(`/api/grades/${id}`,{method:'DELETE',body:'{}'});
+  toast('تم حذف الدرجة');await renderPage();
+}
+async function getGroups(){state.groups=await api('/api/groups');return state.groups;}
+function waCell(x){
+  if(!x.guardian_phone) return '<span class="small muted">مفيش رقم</span>';
+  const msg=`مرحبًا ${x.guardian_name}، بخصوص الطالب ${x.name} من سنتر ${state.center?.name||''}`;
+  const link=waLink(x.guardian_phone,msg);
+  if(!link) return `<button class="link-btn" data-action="copy-msg" data-text="${escAttr(msg)}">نسخ رسالة واتساب</button>`;
+  return `<a class="link-btn" target="_blank" rel="noopener" href="${escAttr(link)}">واتساب</a>`;
+}
+async function studentsPage(){
+  const [groups,students]=await Promise.all([getGroups(),api('/api/students')]);state.students=students;
+  const editing=state.editingStudent;const s=editing||{};state.studentDraft={};
+  const selected=(s.groups||[]).map(g=>g.group_id);
+  const groupChecks=groups.map(g=>{const en=(s.groups||[]).find(x=>x.group_id===g.id);const checked=selected.includes(g.id);return `<label class="check-row group-check"><input type="checkbox" class="student-group-check" value="${g.id}" ${checked?'checked':''} data-fee="${g.default_fee}" data-cycle="${g.billing_cycle}"><span class="check-body"><strong>${h(g.name)}</strong><span class="small muted">${h(g.subject||'—')} · ${h(g.days_label||g.weekday||'')} · ${money(en?.fee??g.default_fee)}</span></span></label>`;}).join('')||'<p class="muted small">أنشئ مجموعة أولًا لإضافة الطالب إليها.</p>';
+  const form=`<form id="student-form"><div class="form-grid"><div class="field"><label>اسم الطالب *</label><input name="name" required minlength="2" value="${h(s.name||'')}"></div><div class="field"><label>رقم هاتف الطالب</label><input name="student_phone" inputmode="tel" value="${h(s.student_phone||'')}"></div><div class="field"><label>اسم ولي الأمر *</label><input name="guardian_name" required value="${h(s.guardian_name||'')}"></div><div class="field"><label>رقم واتساب ولي الأمر</label><input name="guardian_phone" inputmode="tel" value="${h(s.guardian_phone||'')}"></div><div class="field"><label>الصف الدراسي</label><input name="grade" value="${h(s.grade||'')}" placeholder="مثال: ثالثة ثانوي"></div><div class="field"><label>حالة الطالب</label><select name="status"><option value="active" ${s.status!=='paused'&&s.status!=='archived'?'selected':''}>نشط</option><option value="paused" ${s.status==='paused'?'selected':''}>موقوف مؤقتًا</option><option value="archived" ${s.status==='archived'?'selected':''}>مؤرشف</option></select></div><div class="field span-2"><label>ملاحظات</label><textarea name="notes">${h(s.notes||'')}</textarea></div></div><div class="divider"></div><div class="field"><label>المجموعات والاشتراكات</label><div class="check-grid">${groupChecks}</div><p class="small muted">لكل مجموعة اشتراك مستقل. عند اختيار مجموعة جديدة تُستخدم رسوم المجموعة الافتراضية ونظام تحصيلها.</p></div><div id="enrollment-pricing" class="check-grid" style="margin-top:10px"></div><div class="form-actions"><button class="btn btn-primary" type="submit">${editing?'حفظ التعديلات':'حفظ الطالب'}</button>${editing?'<button type="button" class="btn btn-ghost" data-action="cancel-student">إلغاء التعديل</button>':''}</div></form>`;
+  const rows=students.map(x=>[`<div class="row-person">${ico('students')}<div><strong>${h(x.name)}</strong><div class="small muted">${h(x.code)}</div></div></div>`,h(x.guardian_name),h(x.guardian_phone),String(x.group_count),x.status==='active'?badge('نشط','green'):x.status==='paused'?badge('موقوف','amber'):badge('مؤرشف'),`<div class="actions"><button class="link-btn" data-view-student="${x.id}">ملف الطالب</button><button class="link-btn" data-edit-student="${x.id}">تعديل</button><button class="link-btn" data-qr-student="${x.id}">QR</button><button class="link-btn" data-parent-student="${x.id}">حساب ولي الأمر</button><button class="link-btn danger-link" data-delete-student="${x.id}">حذف</button>${waCell(x)}</div>`]);
+  const listPanel=panel(`الطلاب المسجلون (${students.length})`,`<div class="search-row"><input class="search-input" id="student-search" placeholder="ابحث بالاسم أو الكود أو رقم ولي الأمر"><span class="small muted">${students.length} طالب مسجل</span></div><div id="student-table" class="tbl-students">${table(['الطالب / الكود','ولي الأمر','رقم ولي الأمر','المجموعات','الحالة','إجراءات'],rows)}</div>`);
+  return pageHead('إدارة الطلاب','ملف واحد لكل طالب مع اشتراك مستقل في كل مجموعة.')+(editing?foldPanel('تعديل بيانات الطالب',form,true)+listPanel:listPanel+foldPanel('تسجيل طالب جديد',form,false));
+}
+function drawEnrollmentPricing(){
+  const host=$('#enrollment-pricing');if(!host)return;
+  const checks=$$('.student-group-check:checked');
+  host.innerHTML=checks.map(ch=>{const g=state.groups.find(x=>x.id===ch.value);const old=state.editingStudent?.groups?.find(x=>x.group_id===g.id);const fee=old?.fee??g.default_fee;const discount=old?.discount??0;const cycle=old?.billing_cycle??g.billing_cycle;
+    return `<div class="panel" style="padding:12px;margin:0"><strong>${h(g.name)}</strong><div class="form-grid" style="margin-top:9px"><div class="field"><label>الاشتراك جنيه</label><input type="number" min="0" class="en-fee" data-group="${g.id}" value="${fee}"></div><div class="field"><label>الخصم جنيه</label><input type="number" min="0" class="en-discount" data-group="${g.id}" value="${discount}"></div><div class="field span-2"><label>نظام التحصيل</label><select class="en-cycle" data-group="${g.id}"><option value="monthly" ${cycle==='monthly'?'selected':''}>أول كل شهر</option><option value="8_sessions" ${cycle==='8_sessions'?'selected':''}>بعد كل 8 حصص</option></select></div></div></div>`;
+  }).join('');
+}
+const isDemoPhone=phone=>/^0100000\d\d$/.test(String(phone||'').replace(/\D/g,''));
+function waLink(phone,message){if(isDemoPhone(phone))return '';let p=String(phone||'').replace(/\D/g,'');if(p.startsWith('0'))p='20'+p.slice(1);if(!p.startsWith('20'))p='20'+p;return `https://wa.me/${p}?text=${encodeURIComponent(message)}`;}
+async function parentPage(){
+  const kids=await api('/api/parent/kids');
+  const cards=kids.map(k=>{
+    const groupRows=k.groups.map(g=>[h(g.name),h(g.subject||'—'),`${h(g.days_label||g.weekday)} ${timeRange(g.starts_at,g.ends_at)}`]);
+    const invRows=k.invoices.map(i=>[h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),money(i.balance),i.status==='paid'?badge('مدفوع','green'):i.status==='partial'?badge('جزئي','amber'):badge('مستحق','red')]);
+    const attRows=k.attendance.slice(0,30).map(a=>[fmtDate(a.session_date),h(a.group_name),a.status==='present'?badge('حاضر','green'):a.status==='absent'?badge('غائب','red'):a.status==='late'?badge('متأخر','amber'):badge('بعذر','gray'),h(a.note||'—')]);
+    const payRows=k.payments.slice(0,20).map(p=>[h(p.receipt_no),h(p.group_name),h(p.period_label),money(p.amount),fmtTime(p.paid_at),p.voided_at?badge('ملغى','red'):badge('سليم','green')]);
+    return `<section class="panel"><div class="panel-head"><div><h2>${h(k.name)} <span class="small muted">${h(k.code)}</span></h2><div class="small muted">${h(k.grade||'')}</div></div>${k.status==='active'?badge('نشط','green'):badge('غير نشط','amber')}</div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px"><div>${panel('المجموعات',table(['المجموعة','المادة','الموعد'],groupRows))}</div><div>${panel('الاشتراكات والمستحقات',table(['المجموعة','الفترة','المطلوب','المدفوع','المتبقي','الحالة'],invRows,'لا توجد اشتراكات مسجلة.','t-parinv'))}</div></div><div class="divider"></div>${panel('الحضور والغياب',table(['التاريخ','المجموعة','الحالة','ملاحظة'],attRows))}${panel('المدفوعات والإيصالات',table(['الإيصال','المجموعة','الفترة','المبلغ','التاريخ','الحالة'],payRows,'لا توجد مدفوعات مسجلة.','t-parpay'))}</section>`;
+  }).join('');
+  return pageHead('متابعة الأبناء','متابعة المجموعات والحضور والغياب والاشتراكات المسجلة.')+(cards||panel('لا يوجد أبناء مرتبطون بالحساب','تواصل مع إدارة السنتر لربط حساب ولي الأمر بملف الطالب.'))+panel('تغيير كلمة المرور',`<form id="change-password-form" class="form-grid"><div class="field"><label>كلمة المرور الحالية</label><input name="current_password" type="password" required></div><div class="field"><label>كلمة المرور الجديدة (8 حروف على الأقل)</label><input name="new_password" type="password" minlength="8" required></div><div class="field span-2"><button class="btn btn-primary">تحديث كلمة المرور</button></div></form>`);
+}
+
+async function studentProfilePage(){
+  if(!state.studentId){state.page='students';return studentsPage();}
+  const data=await api(`/api/students/${state.studentId}`);state.studentProfile=data;
+  const s=data.student,sm=data.summary,att=sm.attendance;
+  const canEdit=state.user.role==='owner'||state.user.role==='secretary';
+  const STAT_ICONS={'المديونية (المتبقي)':'alert','إجمالي المدفوع':'wallet','إجمالي المستحق':'finance','المجموعات':'groups','نسبة الحضور':'attendance'};
+  const stat=(label,value,foot='')=>`<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${ico(STAT_ICONS[label]||'dashboard')}</span></div><div class="stat-value">${value}</div>${foot?`<div class="stat-foot">${foot}</div>`:''}</div>`;
+  const info=(label,value)=>`<div class="info-line"><span>${label}</span><strong>${value}</strong></div>`;
+  const statusBadge=s.status==='active'?badge('نشط','green'):s.status==='paused'?badge('موقوف مؤقتًا','amber'):badge('مؤرشف','gray');
+  const head=`<div class="page-head"><div><h1>ملف الطالب: ${h(s.name)}</h1><p>كود ${h(s.code)}${s.grade?` · ${h(s.grade)}`:''} · كل بيانات الطالب في مكان واحد</p></div><div class="head-actions">${statusBadge}<button class="btn btn-ghost" data-page="students">كل الطلاب</button>${canEdit?`<button class="btn btn-primary" data-issue-invoice="${s.id}">إصدار فاتورة</button><button class="btn btn-secondary" data-edit-profile="${s.id}">تعديل البيانات</button>`:''}</div></div>`;
+  const profilePanel=panel('بيانات الطالب',`<div class="profile-grid">${info('اسم الطالب',h(s.name))}${info('الكود',h(s.code))}${info('الصف الدراسي',h(s.grade||'—'))}${info('ولي الأمر',h(s.guardian_name||'—'))}${info('واتساب ولي الأمر',s.guardian_phone?(waLink(s.guardian_phone,'')?`<a href="${waLink(s.guardian_phone,'')}" target="_blank" rel="noopener">${h(s.guardian_phone)}</a>`:`<span dir="ltr">${h(s.guardian_phone)}</span>`):'—')}${info('هاتف الطالب',h(s.student_phone||'—'))}${info('تاريخ التسجيل',fmtDate(s.created_at))}${info('آخر تحديث',fmtTime(s.updated_at))}</div>${s.notes?`<p class="small muted" style="margin-top:12px">ملاحظات: ${h(s.notes)}</p>`:''}`);
+  const moneyStats=data.financials_visible?stat('المديونية (المتبقي)',`<span class="money">${money(sm.outstanding)}</span>`,sm.unpaid_invoices?`${sm.unpaid_invoices.toLocaleString('en-US')} فاتورة غير مسددة`:'لا توجد متأخرات')+stat('إجمالي المدفوع',money(sm.paid),'الإيصالات غير الملغاة')+stat('إجمالي المستحق',money(sm.billed),'كل الفواتير الصادرة'):'';
+  const stats=`<div class="grid stats-grid stats-5">${moneyStats}${stat('المجموعات',sm.groups.toLocaleString('en-US'),`${sm.subjects.toLocaleString('en-US')} مادة`)}${stat('نسبة الحضور',att.rate===null?'—':`${Number(att.rate).toLocaleString('en-US')}%`,`${att.present.toLocaleString('en-US')} حاضر · ${att.absent.toLocaleString('en-US')} غائب`)}</div>`;
+  const groupRows=data.groups.map(g=>[`<strong>${h(g.group_name)}</strong><div class="small muted">${h(g.subject||'—')}</div>`,h(g.teacher_name||'غير محدد'),h(g.days_label),timeRange(g.starts_at,g.ends_at),h(g.room||'—'),money(g.net_fee),g.billing_cycle==='monthly'?'شهري':'كل 8 حصص',g.status==='active'?badge('مشترك','green'):badge('منتهي','gray')]);
+  const groupsPanel=panel(`المواد والمجموعات (${data.groups.length})`,`${data.subjects.length?`<div class="pill-tabs" style="margin-bottom:12px">${data.subjects.map(x=>`<span class="badge badge-blue">${h(x)}</span>`).join('')}</div>`:''}${table(['المجموعة / المادة','المعلم','الأيام','الموعد','القاعة','الاشتراك بعد الخصم','التحصيل','الحالة'],groupRows,'الطالب غير مشترك في أي مجموعة حاليًا.','t-grp')}`);
+  const invoiceRows=data.invoices.map(i=>[h(i.group_name),h(i.period_label),fmtDate(i.due_date),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
+  const paymentRows=data.payments.map(p=>[h(p.receipt_no),h(p.group_name),h(p.period_label),money(p.amount),h(PAY_METHOD[p.method]||p.method),fmtTime(p.paid_at),p.voided_at?badge('ملغى','red'):badge('سليم','green')]);
+  const attRows=data.attendance.map(a=>[fmtDate(a.session_date),h(a.group_name),a.status==='present'?badge('حاضر','green'):a.status==='absent'?badge('غائب','red'):a.status==='late'?badge('متأخر','amber'):badge('بعذر','gray'),h(a.note||'—')]);
+  const financePanels=data.financials_visible?panel('المديونية والفواتير',`<div class="notice">إجمالي المستحق ${money(sm.billed)} · المدفوع ${money(sm.paid)} · <strong>المتبقي ${money(sm.outstanding)}</strong></div>${table(['المجموعة','الفترة','الاستحقاق','المطلوب','المدفوع','المتبقي','الحالة','إجراءات'],invoiceRows,'لا توجد فواتير صادرة للطالب بعد.','t-pinv')}`)+panel(`المدفوعات والإيصالات (${data.payments.length})`,table(['الإيصال','المجموعة','الفترة','المبلغ','الطريقة','التاريخ','الحالة'],paymentRows,'لا توجد مدفوعات مسجلة.','t-pay')):`<div class="notice">حساب المعلم لا يعرض بيانات التحصيل والمديونية.</div>`;
+  const attSummary=`<div class="profile-grid" style="margin-bottom:12px">${info('إجمالي الحصص المسجلة',att.total.toLocaleString('en-US'))}${info('حاضر',att.present.toLocaleString('en-US'))}${info('غائب',att.absent.toLocaleString('en-US'))}${info('متأخر',att.late.toLocaleString('en-US'))}${info('غياب بعذر',att.excused.toLocaleString('en-US'))}</div>`;
+  return head+stats+profilePanel+groupsPanel+financePanels+panel('الحضور والغياب',attSummary+table(['التاريخ','المجموعة','الحالة','ملاحظة'],attRows,'لا توجد سجلات حضور لهذا الطالب.'));
+}
+
+async function groupsPage(){
+  const groups=await getGroups();let teachers=[];if(state.user.role!=='teacher'){try{teachers=await api('/api/teachers');}catch{}}
+  const canManage=state.user.role!=='teacher';
+  const editing=state.editingGroup||{};
+  const selectedDays=editing.weekdays||(editing.id?[]:['السبت']);
+  const dayChips=WEEKDAYS.map(d=>`<label class="day-chip"><input type="checkbox" class="group-day-check" value="${d}" ${selectedDays.includes(d)?'checked':''}><span>${d}</span></label>`).join('');
+  const form=canManage?`<form id="group-form"><div class="form-grid">
+    <div class="field"><label>اسم المجموعة *</label><input name="name" required placeholder="مستر حسام – فيزياء – 3ث" value="${h(editing.name||'')}"></div>
+    <div class="field"><label>المادة</label><input name="subject" placeholder="فيزياء" value="${h(editing.subject||'')}"></div>
+    <div class="field"><label>الصف الدراسي</label><input name="grade" placeholder="ثالثة ثانوي" value="${h(editing.grade||'')}"></div>
+    <div class="field"><label>المعلم</label><select name="teacher_id"><option value="">غير محدد</option>${teachers.map(t=>`<option value="${t.id}" ${editing.teacher_id===t.id?'selected':''}>${h(t.name)}${t.subject?` — ${h(t.subject)}`:''}</option>`).join('')}</select></div>
+    <div class="field span-2"><label>أيام المجموعة *</label><div class="day-grid">${dayChips}</div><p class="small muted">اختر يومًا واحدًا أو أكثر (مثلًا الأحد والأربع). نفس الموعد والقاعة يُطبّقان على كل الأيام المختارة.</p></div>
+    <div class="field"><label>من</label><input name="starts_at" type="time" value="${h(editing.starts_at||'16:00')}" required></div>
+    <div class="field"><label>إلى</label><input name="ends_at" type="time" value="${h(editing.ends_at||'17:00')}" required></div>
+    <div class="field"><label>القاعة</label><input name="room" placeholder="قاعة 1" value="${h(editing.room||'')}"></div>
+    <div class="field"><label>الاشتراك الافتراضي (جنيه)</label><input name="default_fee" type="number" min="0" value="${editing.default_fee??300}"></div>
+    <div class="field"><label>نسبة السنتر لهذه المجموعة (٪ اختياري)</label><input name="center_percent" type="number" min="0" max="100" step="0.5" placeholder="يورث نسبة المعلم" value="${editing.center_percent??''}"><p class="small muted">لو فاضية، بتاخد نسبة المعلم.</p></div>
+    <div class="field"><label>نظام التحصيل الافتراضي</label><select name="billing_cycle"><option value="monthly" ${(editing.billing_cycle||'monthly')==='monthly'?'selected':''}>أول كل شهر</option><option value="8_sessions" ${editing.billing_cycle==='8_sessions'?'selected':''}>بعد كل 8 حصص</option></select></div>
+  </div><div class="form-actions"><button class="btn btn-primary">${editing.id?'حفظ تعديل المجموعة':ico('groups')+' إنشاء المجموعة'}</button>${editing.id?'<button type="button" class="btn btn-ghost" data-action="cancel-group">إلغاء</button>':''}</div></form>`:'';
+  const dayFilter=state.groupsDayFilter;
+  const term=(state.groupsQuery||'').trim().toLowerCase();
+  let shown=dayFilter?groups.filter(g=>(g.weekdays||[]).includes(dayFilter)):groups;
+  if(term)shown=shown.filter(g=>((g.name||'')+' '+(g.subject||'')+' '+(g.teacher_name||'')+' '+(g.grade||'')).toLowerCase().includes(term));
+  const rows=shown.map(g=>[`<div class="row-person">${ico('groups')}<div><strong>${h(g.name)}</strong><div class="small muted">${h(g.subject)} · ${h(g.grade)}</div></div></div>`,h(g.teacher_name||'غير محدد'),`<span class="days-cell">${h(g.days_label||g.weekday)}</span> <span class="small muted">${timeRange(g.starts_at,g.ends_at)}</span>`,h(g.room||'—'),money(g.default_fee),g.billing_cycle==='monthly'?'شهري':'كل 8 حصص',String(g.student_count),canManage?`<button class="link-btn" data-edit-group="${g.id}">تعديل</button><button class="link-btn danger-link" data-archive-group="${g.id}">أرشفة</button>`:'—']);
+  const dayFilterRow=`<div class="toolbar" style="margin-bottom:12px"><label class="field" style="max-width:260px"><span>بحث</span><input id="group-search" class="search-input" placeholder="اسم المجموعة أو المادة أو المعلم" value="${h(state.groupsQuery||'')}"></label><label class="field" style="max-width:230px"><span>فلترة باليوم</span><select id="group-day-filter"><option value="">كل الأيام</option>${WEEKDAYS.map(d=>`<option value="${d}" ${dayFilter===d?'selected':''}>${d}</option>`).join('')}</select></label><span class="small muted">${dayFilter?`${shown.length} مجموعة من ${groups.length} تعمل يوم ${h(dayFilter)}`:`${shown.length} من ${groups.length} مجموعة`}</span></div>`;
+  const listPanel=panel(`المجموعات النشطة (${groups.length})`,dayFilterRow+'<div class="tbl-groups">'+table(['المجموعة','المعلم','الأيام والموعد','القاعة','الرسوم الافتراضية','التحصيل','عدد الطلاب','إجراءات'],rows)+'</div>');
+  const formPanel=canManage?foldPanel(state.editingGroup?'تعديل المجموعة':'إنشاء مجموعة جديدة',form,!!state.editingGroup):'<div class="notice">يمكنك الاطلاع على مجموعاتك وتسجيل الحضور للمجموعات المسندة إليك.</div>';
+  return pageHead('إدارة المجموعات','إنشاء المجموعات وربط المعلمين والطلاب والاشتراكات، مع إمكانية اختيار أكثر من يوم للمجموعة.')+(state.editingGroup?formPanel+listPanel:listPanel+formPanel);
+}
+async function attendancePage(){
+  const groups=await getGroups();if(!state.attendanceGroup||!groups.some(g=>g.id===state.attendanceGroup))state.attendanceGroup=groups[0]?.id||'';
+  const head=`<div class="form-grid" style="margin-bottom:16px"><div class="field"><label>المجموعة</label><select id="att-group">${groups.map(g=>`<option value="${g.id}" ${g.id===state.attendanceGroup?'selected':''}>${h(g.name)}</option>`).join('')}</select></div><div class="field"><label>تاريخ الحصة</label><input id="att-date" type="date" value="${state.attendanceDate}"></div></div>`;
+  if(!groups.length)return pageHead('الحضور والغياب','سجل حضور كل مجموعة بصورة مستقلة.')+panel('لا توجد مجموعات','أنشئ مجموعة أولًا لتسجيل الحضور.');
+  const rows=await api(`/api/attendance/${state.attendanceGroup}?session_date=${encodeURIComponent(state.attendanceDate)}`);state.attendance=rows;
+  const body=`${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div></div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
+  return pageHead('الحضور والغياب','الحضور مستقل لكل مجموعة، ولا تُجمع حصص المواد المختلفة.')+panel('تسجيل حضور الحصة',body);
+}
+async function financePage(){
+  const [invoices,payments]=await Promise.all([api('/api/finance/invoices'),api('/api/finance/payments')]);state.invoices=invoices;
+  const open=invoices.filter(i=>i.balance>0);const sum=open.reduce((a,i)=>a+i.balance,0);
+  const rows=invoices.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
+  const payRows=payments.slice(0,12).map(p=>[h(p.receipt_no),h(p.student_name),h(p.group_name),money(p.amount),h(p.method==='cash'?'نقدي':p.method==='instapay'?'إنستاباي':p.method==='bank_transfer'?'تحويل بنكي':p.method==='card'?'بطاقة':'أخرى'),fmtTime(p.paid_at),p.voided_at?badge('ملغى','red'):badge('سليم','green')]);
+  return pageHead('التحصيل والمتأخرات','الفواتير والدفعات منفصلة حسب اشتراك الطالب في كل مجموعة.',`<button class="btn btn-primary" data-issue-invoice="">إصدار فاتورة</button>`)+`<div class="grid stats-grid"> <div class="stat-card"><div class="stat-top"><span>إجمالي الفواتير المفتوحة</span><span class="stat-icon">${ico('alert')}</span></div><div class="stat-value">${money(sum)}</div></div><div class="stat-card"><div class="stat-top"><span>عدد الفواتير المستحقة</span><span class="stat-icon">${ico('audit')}</span></div><div class="stat-value">${open.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>إجمالي الإيصالات المعروضة</span><span class="stat-icon">${ico('wallet')}</span></div><div class="stat-value">${payments.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>طريقة الحساب</span><span class="stat-icon">${ico('calendar')}</span></div><div class="stat-value" style="font-size:16px">لكل مجموعة</div><div class="stat-foot">شهري أو كل 8 حصص</div></div></div>`+panel('الفواتير والمتأخرات',`<div class="search-row"><input class="search-input" id="invoice-search" placeholder="بحث باسم الطالب أو الكود أو المجموعة"></div><div id="invoice-table">${table(['الطالب','المجموعة','الفترة','قيمة الفاتورة','المدفوع','المتبقي','الحالة',''],rows,'','t-inv')}</div>`)+panel('آخر الإيصالات',table(['رقم الإيصال','الطالب','المجموعة','المبلغ','طريقة الدفع','التاريخ','الحالة'],payRows,'','t-pay'));
+}
+async function expensesPage(){
+  const items=await api('/api/finance/expenses');const total=items.filter(x=>x.expense_date.startsWith(CURRENT_MONTH)).reduce((a,x)=>a+x.amount,0);
+  const form=`<form id="expense-form"><div class="form-grid"><div class="field"><label>بند المصروف *</label><input name="title" required placeholder="كهرباء، نظافة، أدوات…"></div><div class="field"><label>التصنيف</label><input name="category" value="عام"></div><div class="field"><label>المبلغ بالجنيه *</label><input name="amount" type="number" min="1" required></div><div class="field"><label>تاريخ المصروف</label><input name="expense_date" type="date" value="${TODAY_ISO}"></div><div class="field"><label>طريقة الدفع</label><select name="method"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option><option value="bank_transfer">تحويل بنكي</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></div><div class="field"><label>ملاحظات</label><input name="note"></div></div><div class="form-actions"><button class="btn btn-primary">تسجيل المصروف</button></div></form>`;
+  const rows=items.map(x=>[h(x.title),h(x.category),money(x.amount),fmtDate(x.expense_date),h(PAY_METHOD[x.method]||x.method),h(x.created_by_name)]);
+  return pageHead('مصروفات السنتر','تسجيل المصروفات ومراجعة من قام بإدخالها.')+`<div class="grid stats-grid"><div class="stat-card"><div class="stat-top"><span>إجمالي المصروفات المسجلة هذا الشهر</span><span class="stat-icon">${ico('expenses')}</span></div><div class="stat-value">${money(total)}</div></div></div>`+foldPanel('تسجيل مصروف جديد',form,false)+panel(`سجل المصروفات (${items.length})`,table(['البند','التصنيف','المبلغ','التاريخ','طريقة الدفع','المسجل'],rows,'','t-exp'));
+}
+async function inventoryPage(){
+  const items=await api('/api/inventory');
+  const form=`<form id="inventory-form"><div class="inline-form"><div class="field"><label>اسم الصنف</label><input name="name" required placeholder="ورق تصوير"></div><div class="field"><label>الوحدة</label><input name="unit" value="قطعة"></div><div class="field"><label>حد التنبيه</label><input name="min_quantity" type="number" min="0" value="0"></div><button class="btn btn-primary">إضافة صنف</button></div></form>`;
+  const rows=items.map(i=>[h(i.name),h(i.unit),`<strong>${Number(i.quantity).toLocaleString('en-US')}</strong>`,Number(i.quantity)<=Number(i.min_quantity)?badge('منخفض','red'):badge('متاح','green'),`<button class="link-btn" data-stock="${i.id}" data-name="${h(i.name)}">تسجيل حركة</button>`]);
+  let stocktakePanel='';
+  if(state.user.role==='owner'){
+    const takes=await api('/api/inventory/stocktakes');state.stocktakes=takes;
+    const takeRows=takes.map(t=>[fmtMonth(t.period_month),fmtDate(t.count_date),t.status==='approved'?badge('معتمد','green'):badge('مسودة','amber'),String(t.lines.length),`<button class="link-btn" data-view-stocktake="${t.id}">التفاصيل</button> ${t.status==='draft'?`<button class="btn btn-primary btn-sm" data-approve-stocktake="${t.id}">اعتماد الجرد</button>`:'—'}`]);
+    stocktakePanel=panel('الجرد الدوري',`<div class="toolbar" style="margin-bottom:12px">${btn('＋ إنشاء جرد جديد','new-stocktake','primary')}<span class="small muted">اختر شهر الجرد وتاريخ العد الفعلي، ثم اعتمده لتسجيل فروق المخزون.</span></div>${table(['الشهر','تاريخ الجرد','الحالة','عدد الأصناف','الإجراء'],takeRows,'لم يتم إنشاء جرد بعد.')}`);
+  }
+  return pageHead('المخزون والجرد','متابعة الوارد والمنصرف والرصيد، مع جرد فعلي معتمد من المدير.')+foldPanel('إضافة صنف للمخزون',form,false)+panel(`الأصناف (${items.length})`,table(['الصنف','الوحدة','الرصيد','الحالة','إجراء'],rows,'','t-items'))+stocktakePanel;
+}
+async function usersPage(){
+  if(state.user.role!=='owner')throw new Error('هذه الشاشة متاحة لمدير السنتر فقط.');
+  const [users,students]=await Promise.all([api('/api/users'),api('/api/students')]);state.users=users;
+  const editing=state.editingUser||{};
+  const role=editing.role||'secretary';
+  const form=`<form id="user-form">
+    <div class="form-grid">
+      <div class="field"><label>الاسم الكامل *</label><input name="name" required minlength="2" value="${h(editing.name||'')}" placeholder="مستر حسام"></div>
+      <div class="field"><label>اسم المستخدم (إنجليزي) *</label><input name="username" required minlength="3" pattern="[A-Za-z0-9_.@+\\-]+" value="${h(editing.username||'')}" ${editing.id?'readonly':''}></div>
+      <div class="field"><label>كلمة المرور ${editing.id?'(اتركها فارغة لعدم التغيير)':'*'} — 8 حروف على الأقل</label><input name="password" type="password" minlength="8" ${editing.id?'':'required'} autocomplete="new-password"></div>
+      <div class="field"><label>الدور / الصلاحيات *</label><select name="role" id="user-role"><option value="secretary" ${role==='secretary'?'selected':''}>سكرتارية — طلاب ومجموعات وحضور وتحصيل</option><option value="teacher" ${role==='teacher'?'selected':''}>معلم — مجموعاته وحضورها فقط</option><option value="student" ${role==='student'?'selected':''}>طالب — درجاته فقط</option></select></div>
+      <div class="field" id="user-subject-field"><label>المادة التي يدرّسها</label><input name="subject" value="${h(editing.subject||'')}" placeholder="فيزياء"></div>
+      <div class="field" id="user-student-field"><label>ملف الطالب المرتبط *</label><select name="student_id">${students.map(s=>`<option value="${s.id}" ${editing.student_id===s.id?'selected':''}>${h(s.name)} — ${h(s.code)}</option>`).join('')||'<option value="">لا يوجد طلاب مسجلون</option>'}</select></div>
+      <div class="field"><label>رقم الهاتف</label><input name="phone" inputmode="tel" value="${h(editing.phone||'')}"></div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary">${editing.id?'حفظ التعديلات':'إنشاء الحساب'}</button>${editing.id?'<button type="button" class="btn btn-ghost" data-action="cancel-user">إلغاء التعديل</button>':''}</div>
+  </form>`;
+  const rows=users.map(u=>[`<div class="row-person">${ico('users')}<div><strong>${h(u.name)}</strong><div class="small muted">${h(u.username)}</div></div></div>`,ROLE[u.role]||u.role,h(u.subject||'—'),h(u.phone||'—'),u.active?badge('نشط','green'):badge('معطل','red'),u.id===state.user.id?`<div class="actions"><span class="small muted">حسابك</span><button class="link-btn" data-user-password="${u.id}">تغيير كلمة المرور</button></div>`:u.role==='owner'?'<span class="small muted">حساب المدير</span>':`<div class="actions"><button class="link-btn" data-edit-user="${u.id}">تعديل</button><button class="link-btn" data-user-password="${u.id}">كلمة المرور</button><button class="link-btn ${u.active?'danger-link':''}" data-user-toggle="${u.id}" data-active="${u.active?0:1}">${u.active?'تعطيل':'تفعيل'}</button></div>`]);
+  const perms=table(['الدور','ما يستطيع الوصول إليه'],[
+    [ROLE.owner,'كل الشاشات: الطلاب والمجموعات والحضور والتحصيل والمصروفات والمخزون والمستخدمون والرسائل وسجل المراقبة والتقارير'],
+    [ROLE.secretary,'الطلاب والمجموعات والحضور والتحصيل والمصروفات والمخزون والرسائل — دون إدارة المستخدمين أو سجل المراقبة أو التقارير'],
+    [ROLE.teacher,'مجموعاته المسندة إليه وتسجيل حضورها ودرجاته، ومحفظته وكشف حسابه فقط — دون بقية حسابات السنتر'],
+    [ROLE.parent,'بوابة ولي الأمر: أبناؤه المرتبطون بحسابه فقط'],
+    [ROLE.student,'بوابة الطالب: درجاته وامتحاناته فقط — من غير حضور ولا مستحقات ولا بيانات مالية']
+  ]);
+  return pageHead('المستخدمون والصلاحيات','إضافة وتعديل المستخدمين وتحديد الدور والصلاحيات في خطوة واحدة.')+foldPanel(editing.id?'تعديل المستخدم':'إضافة مستخدم جديد',form,!!editing.id)+panel('صلاحيات كل دور',perms)+panel(`المستخدمون المسجلون (${users.length})`,table(['الاسم / اسم الدخول','الدور','المادة','الهاتف','الحالة','إجراءات'],rows,'','t-users'));
+}
+function userPasswordModal(userId){
+  const u=(state.users||[]).find(x=>x.id===userId);if(!u)return;
+  const self=u.id===state.user.id;
+  modal('تغيير كلمة المرور — '+h(u.name),`<form id="user-password-form" autocomplete="off">
+    <div class="notice">${self?'اكتب كلمة المرور الحالية الأول، وبعدها الجديدة مرتين.':'مش محتاج تعرف كلمة المرور القديمة. الجديدة بتتحفظ فورًا وصاحب الحساب يدخل بيها من المرة الجاية.'}</div>
+    ${self?'<div class="field" style="margin-top:12px"><label for="up-current">كلمة المرور الحالية *</label><input id="up-current" name="current_password" type="password" required autocomplete="current-password"></div>':''}
+    <div class="field" style="margin-top:12px"><label for="up-new">كلمة المرور الجديدة * (8 حروف على الأقل)</label><input id="up-new" name="new_password" type="password" minlength="8" required autocomplete="new-password"></div>
+    <div class="field" style="margin-top:12px"><label for="up-confirm">تأكيد كلمة المرور الجديدة *</label><input id="up-confirm" name="confirm_password" type="password" minlength="8" required autocomplete="new-password"></div>
+    <p class="small muted" style="margin-top:10px">اسم الدخول: <span dir="ltr">${h(u.username)}</span> · ${h(ROLE[u.role]||u.role)}</p>
+    <p class="small muted">التغيير بيتسجل في سجل المراقبة باسمك، من غير ما كلمة المرور نفسها تظهر في السجل.</p>
+  </form>`,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-user-password" data-user-id="${u.id}">حفظ كلمة المرور</button>`);
+}
+async function submitUserPassword(userId){
+  const form=$('#user-password-form');if(!form)return;
+  const d=serializeForm(form);
+  const next=String(d.new_password||'');const confirm=String(d.confirm_password||'');
+  if(next.length<8){toast('كلمة المرور الجديدة لازم تكون 8 حروف على الأقل.',true);return;}
+  if(next!==confirm){toast('كلمة المرور الجديدة وتأكيدها غير متطابقين.',true);return;}
+  const payload={new_password:next,confirm_password:confirm};
+  if(d.current_password!==undefined)payload.current_password=String(d.current_password||'');
+  await api(`/api/users/${userId}/password`,{method:'POST',body:JSON.stringify(payload)});
+  closeModal();toast('تم تغيير كلمة المرور');await renderPage();
+}
+function toggleUserSubject(){
+  const field=$('#user-subject-field');if(!field)return;
+  const role=$('#user-role')?.value;
+  field.style.display=role==='teacher'?'':'none';
+  const sf=$('#user-student-field');if(sf)sf.style.display=role==='student'?'':'none';
+}
+async function reportsPage(){
+  const month=state.reportMonth||CURRENT_MONTH;state.reportMonth=month;
+  const [data,closingData]=await Promise.all([api(`/api/reports/monthly?month=${month}`),api(`/api/finance/closing?month=${month}`)]);state.reportData=data;state.closingData=closingData;
+  const attendance=data.attendance_by_group.map(g=>[h(g.group_name),String(g.present),String(g.absent),String(g.late),String(g.excused),String(g.total)]);
+  const due=data.open_invoices.slice(0,100).map(i=>[h(i.student_name),h(i.group_name),h(i.period_label),money(i.balance)]);
+  const c=closingData.closing||{};const locked=c.status==='approved';
+  const closingForm=`<form id="closing-form"><div class="form-grid">
+    <div class="field"><label>رصيد افتتاحي نقدي</label><input name="opening_cash" type="number" min="0" value="${c.opening_cash??0}" ${locked?'disabled':''}></div>
+    <div class="field"><label>النقدية الفعلية عند الإغلاق</label><input name="actual_cash" type="number" min="0" value="${c.actual_cash??0}" ${locked?'disabled':''}></div>
+    <div class="field"><label>رصيد افتتاحي إنستاباي</label><input name="opening_instapay" type="number" min="0" value="${c.opening_instapay??0}" ${locked?'disabled':''}></div>
+    <div class="field"><label>رصيد إنستاباي الفعلي</label><input name="actual_instapay" type="number" min="0" value="${c.actual_instapay??0}" ${locked?'disabled':''}></div>
+    <div class="field"><label>رصيد افتتاحي تحويلات/بطاقات</label><input name="opening_other" type="number" min="0" value="${c.opening_other??0}" ${locked?'disabled':''}></div>
+    <div class="field"><label>رصيد التحويلات/البطاقات الفعلي</label><input name="actual_other" type="number" min="0" value="${c.actual_other??0}" ${locked?'disabled':''}></div>
+    <div class="field span-2"><label>ملاحظات الجرد المالي</label><input name="note" value="${h(c.note||'')}" ${locked?'disabled':''}></div>
+  </div><div class="notice" style="margin-top:13px">الرصيد المتوقع = الرصيد الافتتاحي + التحصيل المسجل − المصروفات المسجلة، وفق وسيلة الدفع.</div><div class="form-actions">${locked?badge('تم اعتماد الإغلاق المالي','green'):'<button class="btn btn-primary">حفظ كمسودة</button>'}${c.id&& !locked?`<button type="button" class="btn btn-secondary" data-approve-closing="${c.id}">اعتماد وإغلاق الشهر</button>`:''}</div></form>`;
+  const expected=c.id?`<p class="small muted">الأرصدة المتوقعة المحفوظة: نقدي ${money(c.expected_cash)} · إنستاباي ${money(c.expected_instapay)} · تحويلات/بطاقات ${money(c.expected_other)}</p>`:'';
+  return pageHead('التقارير','ملخص مالي وتشغيلي شهري قابل للتصدير.')+`<div class="grid stats-grid"><div class="stat-card"><div class="stat-top"><span>التحصيل</span><span class="stat-icon">${ico('wallet')}</span></div><div class="stat-value">${money(data.revenue)}</div></div><div class="stat-card"><div class="stat-top"><span>المصروفات</span><span class="stat-icon">${ico('expenses')}</span></div><div class="stat-value">${money(data.expenses)}</div></div><div class="stat-card"><div class="stat-top"><span>الصافي</span><span class="stat-icon">${ico('trend')}</span></div><div class="stat-value">${money(data.net)}</div></div><div class="stat-card"><div class="stat-top"><span>المتأخرات الحالية</span><span class="stat-icon">${ico('alert')}</span></div><div class="stat-value">${money(data.outstanding)}</div></div></div>`+
+    panel(`تقرير شهر ${h(fmtMonth(month))}`,`<div class="toolbar"><label class="field"><span>اختر الشهر</span><input id="report-month" type="month" value="${h(month)}"></label><button class="btn btn-secondary" data-action="load-report">عرض التقرير</button><button class="btn btn-primary" data-action="export-report">تصدير CSV</button></div><p class="small muted">الإيرادات بحسب تاريخ تسجيل الدفعة، والمتأخرات هي الرصيد المفتوح وقت استخراج التقرير.</p>`)+
+    panel('إغلاق الخزنة الشهري',closingForm+expected)+
+    panel('الحضور حسب المجموعة',table(['المجموعة','حاضر','غائب','متأخر','بعذر','إجمالي السجلات'],attendance))+panel('الفواتير المفتوحة',table(['الطالب','المجموعة','الفترة','المتبقي'],due));
+}
+async function auditPage(){
+  const logs=await api('/api/audit');
+  try{const gs=await getGroups();state.groupLookup=Object.fromEntries(gs.map(g=>[g.id,g.name]));}catch(e){}
+  return pageHead('سجل مراقبة النظام','سجل موحّد للعمليات التي نفذها المستخدمون على هذا المتصفح. لا توجد وظيفة لحذف السجل من الواجهة.')+panel(`آخر العمليات (${logs.length})`,`<div class="search-row"><input class="search-input" id="audit-search" placeholder="ابحث بالمستخدم أو نوع العملية"></div><div id="audit-list">${auditMarkup(logs)}</div>`);
+}
+const ENTITY_LABELS=(window.DEMO&&window.DEMO.entityLabels)||{};
+const AUDIT_FIELDS={name:'الاسم',code:'الكود',subject:'المادة',grade:'الصف الدراسي',
+  guardian_name:'ولي الأمر',guardian_phone:'واتساب ولي الأمر',student_phone:'هاتف الطالب',
+  notes:'ملاحظات',status:'الحالة',username:'اسم الدخول',role:'الدور',
+  weekdays:'أيام المجموعة',starts_at:'من',ends_at:'إلى',room:'القاعة',
+  default_fee:'الرسوم الافتراضية',billing_cycle:'نظام التحصيل',
+  fee:'الاشتراك',discount:'الخصم',start_date:'تاريخ البدء',
+  title:'البند',category:'التصنيف',amount:'المبلغ',expense_date:'تاريخ المصروف',
+  method:'طريقة الدفع',note:'ملاحظة',quantity:'الكمية',
+  period_month:'شهر الجرد',count_date:'تاريخ الجرد',session_date:'تاريخ الحصة',
+  enrollments:'الاشتراكات',records:'سجلات الحضور'};
+function auditParse(raw){if(!raw)return null;try{const v=typeof raw==='string'?JSON.parse(raw):raw;return v&&typeof v==='object'?v:null;}catch(e){return null;}}
+function auditValue(key,v){
+  if(v===null||v===undefined||v==='')return '—';
+  if(key==='status')return {active:'نشط',paused:'موقوف مؤقتًا',archived:'مؤرشف',present:'حاضر',absent:'غائب',late:'متأخر',excused:'غياب بعذر'}[v]||String(v);
+  if(key==='role')return ROLE[v]||String(v);
+  if(key==='billing_cycle')return v==='monthly'?'شهري':'كل 8 حصص';
+  if(key==='method')return PAY_METHOD[v]||String(v);
+  if(key==='expense_date'||key==='start_date'||key==='count_date'||key==='session_date')return fmtDate(v);
+  if(key==='period_month')return fmtMonth(v);
+  if(Array.isArray(v))return v.join('، ');
+  if(typeof v==='number')return v.toLocaleString('en-US');
+  return String(v);
+}
+function auditEnrollmentText(en){
+  if(!en||typeof en!=='object')return String(en);
+  const parts=[(state.groupLookup||{})[en.group_id]||'مجموعة'];
+  if(en.fee!==null&&en.fee!==undefined)parts.push('اشتراك '+Number(en.fee).toLocaleString('en-US')+' ج.م');
+  if(en.discount)parts.push('خصم '+Number(en.discount).toLocaleString('en-US')+' ج.م');
+  if(en.billing_cycle)parts.push(en.billing_cycle==='monthly'?'شهري':'كل 8 حصص');
+  return parts.join(' — ');
+}
+function auditFlat(obj,out){
+  Object.keys(obj||{}).forEach(k=>{
+    if(!Object.prototype.hasOwnProperty.call(AUDIT_FIELDS,k))return;
+    if(/(^id$|_id$)/.test(k))return;
+    const v=obj[k];
+    if(v&&typeof v==='object'&&!Array.isArray(v)){auditFlat(v,out);return;}
+    if(Array.isArray(v)){
+      if(!v.length)return;
+      out[AUDIT_FIELDS[k]]=typeof v[0]==='object'?v.map(auditEnrollmentText).join(' · '):v.join('، ');
+      return;
+    }
+    out[AUDIT_FIELDS[k]]=auditValue(k,v);
+  });
+  return out;
+}
+function auditDetailsHtml(l){
+  const before=auditFlat(auditParse(l.before_json)||{},{}),after=auditFlat(auditParse(l.after_json)||{},{});
+  const keys=Object.keys(after).concat(Object.keys(before).filter(k=>!(k in after)));
+  if(!keys.length)return '';
+  const rows=keys.map(k=>{
+    if((k in after)&&(k in before)&&after[k]!==before[k])
+      return `<div class="audit-diff-row"><span>${h(k)}</span><strong>${h(before[k])} ← ${h(after[k])}</strong></div>`;
+    return `<div class="audit-diff-row"><span>${h(k)}</span><strong>${h(k in after?after[k]:before[k])}</strong></div>`;
+  }).join('');
+  return `<details class="small"><summary>تفاصيل التعديل</summary><div class="audit-diff">${rows}</div></details>`;
+}
+function auditMarkup(logs){return logs.length?logs.map(l=>`<div class="audit-line"><span class="audit-dot"></span><div><strong>${h(l.actor_name)} — ${h(l.action)}</strong><p>${h(ENTITY_LABELS[l.entity_type]||l.entity_type)} · ${fmtTime(l.created_at)}</p>${auditDetailsHtml(l)}</div></div>`).join(''):'<div class="empty">لا توجد عمليات مسجلة.</div>';}
+async function messagesPage(){
+  const templates=await api('/api/messages/templates');
+  const items=templates.map(t=>`<div class="panel" style="margin:0"><div class="panel-head"><h2>${h(t.title)}</h2>${state.user.role==='owner'?`<button class="link-btn" data-template="${t.id}">تعديل</button>`:''}</div><p class="small muted">المتغيرات: {اسم_الطالب}، {اسم_ولي_الأمر}، {اسم_المجموعة}، {التاريخ}، {المبلغ}، {رقم_الإيصال}</p><textarea class="template-preview" readonly style="width:100%;min-height:90px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface-2)">${h(t.body)}</textarea></div>`).join('');
+  return pageHead('رسائل واتساب','قوالب قابلة للتعديل. في النسخة التجريبية الرسالة بتتعرض وتتنسخ بس — مفيش واتساب بيفتح ومفيش إرسال.')+`<div class="notice">تنبيه: الأرقام في النسخة التجريبية وهمية، فالرسالة بتتعرض وتتنسخ بس ومفيش أي إرسال بيحصل. الإرسال الفعلي بيبقى من واتساب بأرقام حقيقية، والإرسال الآلي محتاج ربط WhatsApp Business Platform وإعداداته الرسمية.</div><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${items||'<div class="empty">لا توجد قوالب.</div>'}</div>`;
+}
+function serializeForm(form){const obj=Object.fromEntries(new FormData(form).entries());return obj;}
+async function submitStudent(form){
+  const data=serializeForm(form);const selected=$$('.student-group-check:checked');
+  data.groups=selected.map(ch=>{const id=ch.value;const fee=Number($(`.en-fee[data-group="${id}"]`)?.value??ch.dataset.fee);const discount=Number($(`.en-discount[data-group="${id}"]`)?.value??0);const cycle=$(`.en-cycle[data-group="${id}"]`)?.value??ch.dataset.cycle;return {group_id:id,fee,discount,billing_cycle:cycle};});
+  data.groups.forEach(g=>{if(!Number.isInteger(g.fee)||!Number.isInteger(g.discount)||g.discount>g.fee||g.fee<0)throw new Error('راجع قيمة الاشتراك والخصم لكل مجموعة.');});
+  const edit=state.editingStudent;
+  await api(edit?`/api/students/${edit.id}`:'/api/students',{method:edit?'PUT':'POST',body:JSON.stringify(data)});
+  state.editingStudent=null;toast(edit?'تم تحديث بيانات الطالب':'تم تسجيل الطالب بنجاح');await renderPage();
+}
+async function submitGroup(form){
+  const d=serializeForm(form);
+  d.weekdays=$$('.group-day-check:checked').map(x=>x.value);
+  if(!d.weekdays.length)throw new Error('اختر يومًا واحدًا على الأقل للمجموعة.');
+  d.default_fee=Number(d.default_fee||0);d.center_percent=(d.center_percent===''||d.center_percent===undefined)?null:Number(d.center_percent);d.teacher_id=d.teacher_id||null;delete d.weekday;
+  const edit=state.editingGroup;
+  await api(edit?`/api/groups/${edit.id}`:'/api/groups',{method:edit?'PUT':'POST',body:JSON.stringify(d)});
+  state.editingGroup=null;toast(edit?'تم تحديث المجموعة':'تم إنشاء المجموعة');await renderPage();
+}
+async function submitAttendance(){
+  const records=$$('.attendance-row').map(row=>({student_id:row.dataset.student,status:$('.att-status',row).value,note:$('.att-note',row).value})).filter(x=>x.status);
+  if(!records.length)throw new Error('اختر حالة حضور لطالب واحد على الأقل.');
+  const result=await api(`/api/attendance/${state.attendanceGroup}`,{method:'POST',body:JSON.stringify({session_date:state.attendanceDate,records})});toast('تم حفظ الحضور');await renderPage();
+  if(result.absence_messages?.length){const links=result.absence_messages.map(x=>`<div class="audit-line"><span class="audit-dot"></span><div><strong>${h(x.student_name)}</strong><p>${x.url?`<a href="${h(x.url)}" target="_blank" rel="noopener">فتح واتساب برسالة الغياب الجاهزة</a>`:'<span class="small" style="color:var(--red)">مفيش إرسال في النسخة التجريبية — رقم ولي الأمر وهمي أو غير مسجل</span>'}</p></div></div>`).join('');modal('رسائل أولياء أمور الطلاب الغائبين',`<div class="notice">تم حفظ الحضور. في النسخة التجريبية مفيش رسائل بتتبعت: الأرقام وهمية، والرسالة بتظهر هنا للمعاينة بس.</div>${links}`,`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>`); }
+}
+function markAttendanceCode(){const input=$('#att-code');const code=input.value.trim().toUpperCase();if(!code)return toast('اكتب كود الطالب أولًا',true);const row=state.attendance.find(x=>x.code.toUpperCase()===code);if(!row)return toast('الكود غير موجود في هذه المجموعة',true);const el=$(`[data-student="${row.student_id}"]`);if(el){$('.att-status',el).value='present';el.scrollIntoView({behavior:'smooth',block:'center'});input.value='';toast(`تم تحديد ${row.name} حاضرًا. اضغط حفظ الحضور.`);}}
+async function scanQR(){
+  if(!('BarcodeDetector' in window)){toast('متصفحك لا يدعم قراءة QR بالكاميرا. استخدم إدخال الكود أو قارئ QR خارجي.',true);return;}
+  const modalBody=`<p class="small muted">وجّه الكاميرا إلى QR الخاص بالطالب. سيتم تحديده حاضرًا داخل المجموعة الحالية، ثم اضغط حفظ الحضور.</p><video id="qr-video" autoplay playsinline style="width:100%;border-radius:12px;background:#111;max-height:55vh"></video><p id="qr-status" class="small muted">جارٍ تشغيل الكاميرا…</p>`;
+  modal('مسح كود الطالب',modalBody,`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>`);
+  try{
+    const video=$('#qr-video');const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});video.srcObject=stream;window._qrStream=stream;
+    const detector=new BarcodeDetector({formats:['qr_code']});let active=true;
+    window._qrLoop=async()=>{if(!active||!$('.modal-backdrop'))return;try{const codes=await detector.detect(video);if(codes.length){const code=String(codes[0].rawValue).trim().toUpperCase();const row=state.attendance.find(x=>x.code.toUpperCase()===code);if(row){const el=$(`[data-student="${row.student_id}"]`);if(el){$('.att-status',el).value='present';$('#qr-status').textContent=`تم التعرف على ${row.name}. يمكنك مسح طالب آخر.`;}}else{$('#qr-status').textContent=`الكود ${code} غير موجود في المجموعة الحالية.`;}}}catch{}if(active)requestAnimationFrame(window._qrLoop);};window._qrActive=()=>active=false;window._qrLoop();
+  }catch(e){toast('تعذر فتح الكاميرا. راجع إذن الكاميرا واتصال HTTPS.',true);closeModal();}
+}
+async function paymentModal(invoiceId){
+  let inv=state.invoices.find(i=>i.id===invoiceId);if(!inv){state.invoices=await api('/api/finance/invoices');inv=state.invoices.find(i=>i.id===invoiceId);}if(!inv)throw new Error('الفاتورة غير موجودة');
+  const body=`<div class="notice">${h(inv.student_name)} — ${h(inv.group_name)}<br>الفترة: ${h(inv.period_label)} · المتبقي: <strong>${money(inv.balance)}</strong></div><form id="payment-form"><input type="hidden" name="invoice_id" value="${inv.id}"><div class="form-grid"><div class="field"><label>المبلغ (جنيه) *</label><input name="amount" type="number" min="1" max="${inv.balance}" required value="${inv.balance}"></div><div class="field"><label>طريقة الدفع</label><select name="method"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option><option value="bank_transfer">تحويل بنكي</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></div><div class="field span-2"><label>ملاحظات</label><input name="note"></div></div></form>`;
+  modal('تسجيل دفعة',body,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-payment">تسجيل وإصدار إيصال</button>`);
+}
+async function submitPayment(){const f=$('#payment-form');const d=serializeForm(f);d.amount=Number(d.amount);const r=await api('/api/finance/payments',{method:'POST',body:JSON.stringify(d)});closeModal();toast(`تم تسجيل الدفعة. رقم الإيصال ${r.receipt_no}`);await renderPage();receiptModal(r);}
+function receiptModal(r){const method={cash:'نقدي',instapay:'إنستاباي',bank_transfer:'تحويل بنكي',card:'بطاقة',other:'أخرى'}[r.method]||r.method;const waMsg=`تم تسجيل دفعة بقيمة ${r.amount} جنيه للطالب ${r.student_name}. إيصال رقم ${r.receipt_no}.`;const wa=r.whatsapp_url?`<a class="btn btn-secondary" href="${h(r.whatsapp_url)}" target="_blank" rel="noopener">إرسال تأكيد الدفع عبر واتساب</a>`:`<button class="btn btn-secondary" data-action="copy-msg" data-text="${escAttr(waMsg)}">نسخ تأكيد الدفع</button>`;modal('إيصال استلام',`<div id="receipt-print" class="doc" style="text-align:center;padding:10px">${SET().logo?`<img class="doc-logo" src="${SET().logo}" alt="">`:''}<h2>${h(r.center_name)}</h2><h3>إيصال رقم ${h(r.receipt_no)}</h3><div class="divider"></div><p>الطالب: <strong>${h(r.student_name)}</strong> (${h(r.student_code)})</p><p>المجموعة: ${h(r.group_name)}</p><p>عن: ${h(r.period_label)}</p><p>المبلغ: <strong class="money">${money(r.amount)}</strong></p><p>طريقة الدفع: ${method}</p><p>التاريخ: ${fmtTime(r.paid_at)}</p><p>المستلم: ${h(r.collected_by)}</p><div class="divider"></div><p class="small muted">هذا الإيصال صادر من نظام إدارة السنتر.</p></div>`,`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>${wa}<button class="btn btn-secondary" data-action="print-doc" data-target="receipt-print">طباعة / حفظ PDF</button>`);} 
+function inventoryMoveModal(itemId,name){
+  const body=`<p class="muted small">${h(name)}</p><form id="stock-form"><input type="hidden" name="item_id" value="${itemId}"><div class="form-grid"><div class="field"><label>نوع الحركة</label><select name="movement_type"><option value="in">وارد</option><option value="out">منصرف</option><option value="adjustment">تسوية رصيد</option></select></div><div class="field"><label>الكمية / الرصيد الفعلي عند التسوية</label><input name="quantity" type="number" min="0" step="0.01" required></div><div class="field span-2"><label>ملاحظة</label><input name="note"></div></div></form>`;
+  modal('تسجيل حركة مخزون',body,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-stock">حفظ الحركة</button>`);
+}
+function stocktakeDetailsModal(id){
+  const take=state.stocktakes.find(x=>x.id===id);if(!take)throw new Error('بيانات الجرد غير موجودة. حدّث الشاشة وحاول مجددًا.');
+  const rows=take.lines.map(x=>[h(x.item_name),h(x.unit),Number(x.book_quantity).toLocaleString('en-US'),Number(x.physical_quantity).toLocaleString('en-US'),`${Number(x.variance)>0?'+':''}${Number(x.variance).toLocaleString('en-US')}`]);
+  const total=take.lines.reduce((sum,x)=>sum+Number(x.variance),0);
+  modal(`تفاصيل جرد ${fmtMonth(take.period_month)}`,`<div class="notice">تاريخ العد: ${fmtDate(take.count_date)} · الحالة: ${take.status==='approved'?'معتمد':'مسودة'}<br>الفروق المجمعة: <strong>${total.toLocaleString('en-US')}</strong></div>${table(['الصنف','الوحدة','رصيد الدفاتر وقت العد','الكمية الفعلية','الفرق'],rows,'','t-items')}${take.note?`<p class="small muted">ملاحظات: ${h(take.note)}</p>`:''}`,`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>${take.status==='draft'?`<button class="btn btn-primary" data-approve-stocktake="${take.id}">اعتماد الجرد</button>`:''}`);
+}
+async function showParentInvite(studentId){
+  const student=state.students.find(s=>s.id===studentId);if(!student)throw new Error('الطالب غير موجود');
+  const bytes=new Uint8Array(12);crypto.getRandomValues(bytes);const generated='Sc!'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const username=String(student.guardian_phone||'').replace(/\D/g,'')||student.code.toLowerCase();
+  modal('إنشاء حساب ولي الأمر',`<div class="notice">سيتم ربط الحساب بالطالب ${h(student.name)}. يمكن استخدام نفس حساب ولي الأمر لربط أكثر من ابن.</div><form id="parent-invite-form"><input type="hidden" name="student_id" value="${student.id}"><div class="field"><label>اسم الدخول</label><input name="username" required value="${h(username)}"></div><div class="field" style="margin-top:12px"><label>كلمة المرور المؤقتة (8 حروف على الأقل)</label><input name="password" required minlength="8" value="${generated}"></div><p class="small muted">سلّم بيانات الدخول لولي الأمر عبر قناة آمنة، واطلب منه تغيير كلمة المرور بعد الدخول.</p></form>`,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-parent-invite">إنشاء وربط الحساب</button>`);
+}
+async function submitParentInvite(){const data=serializeForm($('#parent-invite-form'));const result=await api('/api/parents/invite',{method:'POST',body:JSON.stringify(data)});closeModal();const credentials=result.created||result.password_reset?`<p>كلمة المرور المؤقتة: <strong>${h(data.password)}</strong></p><p class="small muted">اطلب من ولي الأمر تغييرها بعد أول دخول.</p>`:`<div class="notice">الحساب موجود بالفعل. تم ربط الطالب بالحساب دون تغيير كلمة المرور الحالية.</div>`;modal('تم ربط حساب ولي الأمر',`<div class="notice">تم ربط ملف الطالب بحساب ولي الأمر بنجاح.</div><p>اسم المستخدم: <strong>${h(result.username)}</strong></p>${credentials}<p class="small muted">رمز السنتر: ${h(state.center?.center_code||'')}</p>`,`<button class="btn btn-primary" data-action="close-modal">إغلاق</button>`);}
+
+async function showQr(studentId){
+  const student=state.students.find(s=>s.id===studentId);if(!student)throw new Error('الطالب غير موجود');
+  modal('بطاقة كود الطالب',`<div style="text-align:center"><h3>${h(student.name)}</h3><p class="muted">${h(student.code)}</p><img src="${window.DEMO_QR[student.code]||''}" alt="QR ${h(student.code)}" style="width:220px;height:220px;max-width:100%"><p class="small muted">الكود ظاهر على الشاشة، واكتبه في شاشة الحضور أو امسحه بكاميرا الموبايل.</p></div>`, ` <button class="btn btn-ghost" data-action="close-modal">إغلاق</button>`);
+}
+async function openStocktake(){
+  const items=await api('/api/inventory');
+  if(!items.length)throw new Error('أضف أصناف المخزون أولًا قبل إنشاء الجرد.');
+  const month=CURRENT_MONTH;
+  const rows=items.map(i=>`<div class="form-grid" style="grid-template-columns:1fr 130px;align-items:end;padding:8px 0;border-bottom:1px solid var(--line)"><div><strong>${h(i.name)}</strong><div class="small muted">رصيد الدفاتر: ${Number(i.quantity).toLocaleString('en-US')} ${h(i.unit)}</div></div><div class="field"><label>الكمية الفعلية</label><input class="stocktake-count" data-item="${i.id}" type="number" min="0" step="0.01" value="${i.quantity}" required></div></div>`).join('');
+  modal('جرد مخزون جديد',`<form id="stocktake-form"><div class="form-grid"><div class="field"><label>شهر الجرد</label><input name="period_month" type="month" required value="${month}"></div><div class="field"><label>تاريخ الجرد</label><input name="count_date" type="date" required value="${TODAY_ISO}"></div><div class="field span-2"><label>ملاحظات</label><input name="note"></div></div><div class="divider"></div>${rows}</form>`,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-stocktake">حفظ كمسودة</button>`);
+}
+async function submitStocktake(){
+  const f=$('#stocktake-form');const d=serializeForm(f);d.counts=$$('.stocktake-count').map(x=>({item_id:x.dataset.item,physical_quantity:Number(x.value)}));
+  await api('/api/inventory/stocktakes',{method:'POST',body:JSON.stringify(d)});closeModal();toast('تم حفظ الجرد كمسودة، راجعه ثم اعتمده.');await renderPage();
+}
+async function approveStocktake(id){
+  if(!demoConfirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كحركات تسوية ولا يمكن اعتماد الجرد مرة أخرى.'))return;
+  await api(`/api/inventory/stocktakes/${id}/approve`,{method:'POST',body:'{}'});toast('تم اعتماد الجرد وتسجيل الفروق.');await renderPage();
+}
+async function loadReport(){const month=$('#report-month').value;if(!month)throw new Error('اختر الشهر أولًا.');state.reportMonth=month;await renderPage();}
+async function submitClosing(form){const d=serializeForm(form);d.period_month=state.reportMonth||$('#report-month')?.value;for(const k of ['opening_cash','opening_instapay','opening_other','actual_cash','actual_instapay','actual_other'])d[k]=Number(d[k]||0);await api('/api/finance/closing',{method:'POST',body:JSON.stringify(d)});toast('تم حفظ الإغلاق كمسودة.');await renderPage();}
+async function approveClosing(id){if(!demoConfirm('اعتماد إغلاق الشهر؟ بعد الاعتماد ستُمنع إضافة أو إلغاء الحركات المالية داخل هذه الفترة.'))return;await api(`/api/finance/closing/${id}/approve`,{method:'POST',body:'{}'});toast('تم اعتماد وإغلاق الشهر ماليًا.');await renderPage();}
+
+function exportReport(){const d=state.reportData;if(!d)throw new Error('اعرض التقرير أولًا.');const rows=[['التقرير الشهري',d.month],['التحصيل',d.revenue],['المصروفات',d.expenses],['الصافي',d.net],['المتأخرات الحالية',d.outstanding],[],['المجموعة','حاضر','غائب','متأخر','بعذر','الإجمالي'],...d.attendance_by_group.map(g=>[g.group_name,g.present,g.absent,g.late,g.excused,g.total])];const csvCell=v=>{let value=String(v??'');if(typeof v==='string'&&/^[\s]*[=+@-]/.test(value))value="'"+value;return '"'+value.replace(/"/g,'""')+'"';};const csv='\uFEFF'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`smart-center-${d.month}.csv`;a.click();URL.revokeObjectURL(url);}
+
+async function submitUser(form){
+  const d=serializeForm(form);
+  const edit=state.editingUser;
+  const body={name:d.name,role:d.role,phone:d.phone||'',subject:d.role==='teacher'?(d.subject||''):''};
+  if(d.role==='student')body.student_id=d.student_id||null;
+  if(d.password)body.password=d.password;
+  if(edit){
+    await api(`/api/users/${edit.id}`,{method:'PUT',body:JSON.stringify(body)});
+    state.editingUser=null;
+    toast(body.password?'تم تحديث بيانات المستخدم وكلمة المرور':'تم تحديث بيانات المستخدم');
+  }else{
+    await api('/api/users',{method:'POST',body:JSON.stringify({...body,username:d.username,password:d.password})});
+    toast('تم إنشاء الحساب');
+  }
+  await renderPage();
+}
+async function submitExpense(form){const d=serializeForm(form);d.amount=Number(d.amount);await api('/api/finance/expenses',{method:'POST',body:JSON.stringify(d)});toast('تم تسجيل المصروف');await renderPage();}
+async function submitInventory(form){const d=serializeForm(form);d.min_quantity=Number(d.min_quantity||0);await api('/api/inventory',{method:'POST',body:JSON.stringify(d)});toast('تمت إضافة الصنف');await renderPage();}
+async function submitStock(){const d=serializeForm($('#stock-form'));d.quantity=Number(d.quantity);await api('/api/inventory/movements',{method:'POST',body:JSON.stringify(d)});closeModal();toast('تم تسجيل حركة المخزون');await renderPage();}
+async function editTemplate(id){const templates=await api('/api/messages/templates');const t=templates.find(x=>x.id===id);if(!t)return;modal(`تعديل ${h(t.title)}`,`<form id="template-form"><textarea name="body" style="width:100%;min-height:190px;border:1px solid var(--line);border-radius:9px;padding:12px">${h(t.body)}</textarea></form>`,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="save-template" data-id="${id}">حفظ القالب</button>`);}
+async function filterStudentTable(q){const all=state.students.filter(x=>(x.name+x.code+x.guardian_phone).toLowerCase().includes(q.toLowerCase()));const rows=all.map(x=>[`<div class="row-person">${ico('students')}<div><strong>${h(x.name)}</strong><div class="small muted">${h(x.code)}</div></div></div>`,h(x.guardian_name),h(x.guardian_phone),String(x.group_count),x.status==='active'?badge('نشط','green'):x.status==='paused'?badge('موقوف','amber'):badge('مؤرشف','gray'),`<div class="actions"><button class="link-btn" data-view-student="${x.id}">ملف الطالب</button><button class="link-btn" data-edit-student="${x.id}">تعديل</button><button class="link-btn" data-qr-student="${x.id}">QR</button><button class="link-btn" data-parent-student="${x.id}">حساب ولي الأمر</button><button class="link-btn danger-link" data-delete-student="${x.id}">حذف</button>${waCell(x)}</div>`]);$('#student-table').innerHTML=table(['الطالب / الكود','ولي الأمر','رقم ولي الأمر','المجموعات','الحالة','إجراءات'],rows);}
+async function filterInvoices(q){const all=state.invoices.filter(i=>(i.student_name+i.student_code+i.group_name).toLowerCase().includes(q.toLowerCase()));const rows=all.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),money(i.balance),invBadge(i),invActions(i)]);$('#invoice-table').innerHTML=table(['الطالب','المجموعة','الفترة','قيمة الفاتورة','المدفوع','المتبقي','الحالة',''],rows,'','t-inv');}
+async function filterAudit(q){const all=await api('/api/audit?q='+encodeURIComponent(q));$('#audit-list').innerHTML=auditMarkup(all);}
+  /* ===== v1.11: teacher wallet screens ===== */
+  const WALLET_METHOD = { cash: 'نقدي', instapay: 'إنستاباي', bank_transfer: 'تحويل بنكي', card: 'بطاقة', other: 'أخرى' };
+  async function walletPage() {
+    const isTeacher = state.user.role === 'teacher';
+    const qs = new URLSearchParams();
+    if (state.walletTeacher) qs.set('teacher_id', state.walletTeacher);
+    if (state.walletMonth) qs.set('month', state.walletMonth);
+    const d = await api('/api/wallet' + (qs.toString() ? '?' + qs.toString() : ''));
+    if (d.empty)
+      return (
+        pageHead('محافظ المعلمين', 'نسبة السنتر وصافي مستحقات المعلمين.') +
+        panel('لا يوجد معلمون', `<div class="empty">${h(d.message)}</div>`)
+      );
+    state.walletData = d;
+    state.walletTeacher = d.teacher.id;
+    state.walletMonth = d.month;
+    const s = d.summary;
+    const signed = (v) =>
+      `<span class="money${Number(v) < 0 ? ' neg' : ''}">${money(v)}</span>`;
+    const stat = (label, value, icon, foot = '') =>
+      `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${ico(icon)}</span></div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div></div>`;
+    const teacherPicker = isTeacher
+      ? ''
+      : `<label class="field" style="max-width:300px"><span>المعلم</span><select id="wallet-teacher">${d.teachers.map((t) => `<option value="${t.id}" ${t.id === d.teacher.id ? 'selected' : ''}>${h(t.name)}${t.subject ? ' — ' + h(t.subject) : ''}</option>`).join('')}</select></label>`;
+    const monthPicker = `<label class="field" style="max-width:220px"><span>شهر التصفية</span><select id="wallet-month">${d.months.map((m) => `<option value="${m}" ${m === d.month ? 'selected' : ''}>${h(fmtMonth(m))}</option>`).join('')}</select></label>`;
+    const actions = [
+      d.can_manage ? btn('سحب من المحفظة', 'wallet-withdraw', 'primary') : '',
+      btn('تصدير كشف الحساب CSV', 'wallet-export', 'secondary'),
+      btn('طباعة الكشف', 'wallet-print', 'secondary'),
+    ].join('');
+    const groupRows = d.groups.map((g) => [
+      `<strong>${h(g.group_name)}</strong><div class="small muted">${h(g.subject)}</div>`,
+      h(g.days_label || '—'),
+      money(g.gross),
+      `<span class="money">${money(g.net)}</span>`,
+      money(g.month_gross),
+      `<span class="money">${money(g.month_net)}</span>`,
+      badge('سنتر ' + g.center_percent + '%', 'gray'),
+      badge('معلم ' + g.teacher_percent + '%', 'green'),
+    ]);
+    const ledgerRows = d.ledger.map((l) => {
+      const kind = l.kind === 'accrual' ? badge('استحقاق', 'green') : badge('سحب', 'amber');
+      return [
+        `${fmtDate(l.date)}<div class="small muted">${h(String(l.date || '').slice(11, 16))}</div>`,
+        kind,
+        h(l.group_name || '—'),
+        l.kind === 'accrual' ? money(l.gross) : '—',
+        l.kind === 'accrual' ? h(String(l.center_percent) + '%') : '—',
+        l.kind === 'accrual'
+          ? `<span class="money">${money(l.amount)}</span>`
+          : `<span class="money neg">−${money(l.amount)}</span>`,
+        h(l.note || '—'),
+        h(l.created_by || '—'),
+        l.kind === 'withdrawal'
+          ? `<button class="link-btn" data-wallet-receipt="${l.id}">إيصال ${h(l.receipt_no || '')}</button>`
+          : `<span class="small muted">${h(l.receipt_no || '—')}</span>`,
+      ];
+    });
+    const ratePanel = d.can_edit_rate
+      ? foldPanel(
+          'نسبة السنتر (مدير السنتر فقط)',
+          `<form id="wallet-rate-form"><div class="form-grid"><div class="field"><label>نسبة السنتر للمعلم (٪)</label><input name="center_percent" type="number" min="0" max="100" step="0.5" value="${d.teacher.center_percent}"><p class="small muted">المدرس ياخد الباقي ${100 - d.teacher.center_percent}% من كل دفعة.</p></div></div></form><div class="form-actions"><button class="btn btn-primary" type="button" data-action="wallet-save-teacher-rate">حفظ نسبة المعلم</button></div><div class="divider"></div><h3 style="font-size:14px">تخصيص لكل مجموعة (اختياري)</h3><div class="form-grid">${d.groups.map((g) => `<div class="field"><label>${h(g.group_name)}</label><input class="wallet-group-rate" data-group="${g.id}" type="number" min="0" max="100" step="0.5" value="${g.center_percent}"><p class="small muted">الحالي: سنتر ${g.center_percent}% · معلم ${g.teacher_percent}%</p></div>`).join('')}</div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="wallet-save-group-rates">حفظ نسب المجموعات</button></div><p class="small muted">تعديل النسبة يسري على الدفعات الجديدة، والحركات القديمة تفضل محفوظة بنسبتها وقت الاستحقاق.</p>`,
+          false,
+        )
+      : '';
+    return (
+      pageHead(
+        isTeacher ? 'محفظتي' : 'محافظ المعلمين',
+        isTeacher
+          ? 'صافي مستحقاتك من كل دفعة بعد نسبة السنتر، مع كشف حساب شهري وسجل حركات.'
+          : 'نسبة السنتر وصافي مستحقات كل معلم، مع تفصيل لكل مجموعة وتصفية شهرية وسجل حركات.',
+        actions,
+      ) +
+      `<div class="toolbar" style="margin-bottom:14px">${teacherPicker}${monthPicker}</div>` +
+      `<div class="grid stats-grid">${stat('رصيد المحفظة', signed(s.balance), 'wallet', 'صافي المستحقات ناقص المسحوب')}${stat('إجمالي المدفوع', money(s.gross), 'finance', 'إجمالي ما دفعه الطلاب')}${stat('صافي مستحقات المعلم', money(s.net), 'trend', 'بعد خصم نسبة السنتر')}${stat('المسحوب', money(s.withdrawn), 'expenses', 'كل السحوبات المسجلة')}</div>` +
+      panel(
+        `التصفية الشهرية — ${h(fmtMonth(d.month))}`,
+        `<div class="grid stats-grid">${stat('رصيد افتتاحي', signed(s.opening), 'calendar', 'قبل بداية الشهر')}${stat('دخل الشهر', money(s.month_income), 'trend', 'صافي استحقاقات الشهر')}${stat('سحوبات الشهر', money(s.month_withdrawn), 'expenses', 'ما تم صرفه خلال الشهر')}${stat('الرصيد المتبقي', signed(s.month_closing), 'wallet', 'افتتاحي + دخل − سحب')}</div>`,
+      ) +
+      panel(
+        `تفصيل المحفظة حسب المجموعة (${d.groups.length})`,
+        table(
+          ['المجموعة', 'الأيام', 'إجمالي المدفوع', 'صافي المعلم', 'مدفوعات الشهر', 'صافي الشهر', 'نسبة السنتر', 'نسبة المعلم'],
+          groupRows,
+          'لا توجد مجموعات مسندة لهذا المعلم.',
+        ),
+      ) +
+      panel(
+        `سجل حركات المحفظة (${d.ledger.length})`,
+        `<div class="notice">كل حركة بتاريخها ونوعها ومبلغها والمجموعة والملاحظة ومين سجلها. مثال: دفعة 500 ج.م بنسبة سنتر 25% تضيف 375 ج.م لرصيد المحفظة.</div>` +
+          table(
+            ['التاريخ', 'النوع', 'المجموعة', 'إجمالي الدفعة', 'نسبة السنتر', 'الصافي / المبلغ', 'الملاحظة', 'سجّلها', 'الإيصال'],
+            ledgerRows,
+            'لا توجد حركات على المحفظة بعد.',
+          ),
+      ) +
+      ratePanel
+    );
+  }
+  function walletWithdrawModal() {
+    const d = state.walletData;
+    if (!d) throw new Error('افتح محفظة المعلم أولًا.');
+    modal(
+      'سحب من محفظة المعلم',
+      `<div class="notice">${h(d.teacher.name)} — الرصيد الحالي: <strong>${money(d.summary.balance)}</strong></div><form id="wallet-withdraw-form"><input type="hidden" name="teacher_id" value="${d.teacher.id}"><div class="form-grid"><div class="field"><label>المبلغ (جنيه) *</label><input name="amount" type="number" min="1" step="0.01" required autofocus></div><div class="field"><label>طريقة الاستلام</label><select name="method"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option><option value="bank_transfer">تحويل بنكي</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></div><div class="field"><label>تاريخ السحب</label><input name="date" type="date" value="${TODAY_ISO}"></div><div class="field span-2"><label>ملاحظة</label><input name="note" placeholder="سبب السحب أو مرجع التحويل"></div></div></form>`,
+      `<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="wallet-submit-withdraw">تسجيل السحب وإصدار إيصال</button>`,
+    );
+  }
+  async function submitWalletWithdrawal(form) {
+    const d = serializeForm(form);
+    const r = await api('/api/wallet/withdrawals', { method: 'POST', body: JSON.stringify(d) });
+    closeModal();
+    toast(`تم تسجيل سحب ${money(r.amount)} للمعلم ${r.teacher_name}. إيصال ${r.receipt_no}`);
+    await renderPage();
+    walletReceiptModal(r);
+  }
+  function walletReceiptModal(r) {
+    modal(
+      'إيصال استلام — سحب من المحفظة',
+      `<div id="wd-receipt-print" class="doc" style="text-align:center;padding:10px">${SET().logo ? `<img class="doc-logo" src="${SET().logo}" alt="">` : ''}<h2>${h(r.center_name)}</h2><h3>إيصال سحب رقم ${h(r.receipt_no)}</h3><div class="divider"></div><p>المعلم: <strong>${h(r.teacher_name)}</strong></p><p>المبلغ: <strong class="money">${money(r.amount)}</strong></p><p>طريقة الاستلام: ${h(r.method_label || WALLET_METHOD[r.method] || r.method)}</p><p>التاريخ: ${fmtTime(r.paid_at)}</p><p>المسجل: ${h(r.created_by)}</p>${r.note ? `<p>ملاحظة: ${h(r.note)}</p>` : ''}<p>رصيد المحفظة بعد السحب: <strong class="${Number(r.balance_after) < 0 ? 'money neg' : 'money'}">${money(r.balance_after)}</strong></p><div class="divider"></div><p class="small muted">هذا الإيصال صادر من نظام إدارة السنتر.</p></div>`,
+      `<button class="btn btn-ghost" data-action="close-modal">إغلاق</button><button class="btn btn-secondary" data-action="print-doc" data-target="wd-receipt-print">طباعة / حفظ PDF</button>`,
+    );
+  }
+  function showWalletReceipt(id) {
+    const d = state.walletData;
+    const l = d && d.ledger.find((x) => x.id === id);
+    if (!l) throw new Error('حركة السحب غير موجودة.');
+    walletReceiptModal({
+      receipt_no: l.receipt_no,
+      teacher_name: d.teacher.name,
+      center_name: centerNameNow(),
+      amount: l.amount,
+      method: l.method,
+      method_label: WALLET_METHOD[l.method] || l.method,
+      note: l.note,
+      paid_at: l.date,
+      created_by: l.created_by,
+      balance_after: d.summary.balance,
+    });
+  }
+  function walletStatementDoc() {
+    const d = state.walletData;
+    if (!d) throw new Error('افتح محفظة المعلم أولًا.');
+    const s = d.summary;
+    const rows = (list, cls) =>
+      `<table class="doc-table ${cls || ''}">${list.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
+    return `<div id="wallet-print" class="doc" style="padding:6px">${SET().logo ? `<img class="doc-logo" src="${SET().logo}" alt="">` : ''}<h2>${h(centerNameNow())}</h2><h3>كشف حساب معلم — ${h(d.teacher.name)}</h3><p class="small muted">الشهر: ${h(fmtMonth(d.month))} · تاريخ الطباعة: ${fmtDate(TODAY_ISO)}</p><div class="divider"></div>${rows([['رصيد المحفظة الحالي', money(s.balance)], ['إجمالي المدفوع', money(s.gross)], ['صافي مستحقات المعلم', money(s.net)], ['إجمالي المسحوب', money(s.withdrawn)]])}<h3>التصفية الشهرية</h3>${rows([['رصيد افتتاحي', money(s.opening)], ['دخل الشهر', money(s.month_income)], ['سحوبات الشهر', money(s.month_withdrawn)], ['الرصيد المتبقي', money(s.month_closing)]])}<h3>التفصيل حسب المجموعة</h3>${rows([['المجموعة', 'إجمالي المدفوع', 'صافي المعلم', 'مدفوعات الشهر', 'صافي الشهر'], ...d.groups.map((g) => [h(g.group_name), money(g.gross), money(g.net), money(g.month_gross), money(g.month_net)])])}<h3>سجل الحركات</h3>${rows([['التاريخ', 'النوع', 'المجموعة', 'المبلغ', 'الملاحظة'], ...d.ledger.slice(0, 40).map((l) => [fmtDate(l.date), l.kind === 'accrual' ? 'استحقاق' : 'سحب', h(l.group_name || '—'), money(l.amount), h(l.note || '')])])}<p class="small muted">نسبة السنتر ${d.teacher.center_percent}% · نسبة المعلم ${100 - d.teacher.center_percent}%</p></div>`;
+  }
+  function walletPrintStatement() {
+    modal('كشف حساب المعلم', walletStatementDoc(), `<button class="btn btn-ghost" data-action="close-modal">إغلاق</button><button class="btn btn-secondary" data-action="print-doc" data-target="wallet-print">طباعة / حفظ PDF</button>`);
+  }
+  function walletExportCsv() {
+    const d = state.walletData;
+    if (!d) throw new Error('افتح محفظة المعلم أولًا.');
+    const s = d.summary;
+    const rows = [
+      ['كشف حساب معلم', d.teacher.name],
+      ['الشهر', d.month],
+      ['رصيد المحفظة', s.balance],
+      ['إجمالي المدفوع', s.gross],
+      ['صافي مستحقات المعلم', s.net],
+      ['إجمالي المسحوب', s.withdrawn],
+      [],
+      ['التصفية الشهرية'],
+      ['رصيد افتتاحي', s.opening],
+      ['دخل الشهر', s.month_income],
+      ['سحوبات الشهر', s.month_withdrawn],
+      ['الرصيد المتبقي', s.month_closing],
+      [],
+      ['المجموعة', 'إجمالي المدفوع', 'صافي المعلم', 'مدفوعات الشهر', 'صافي الشهر', 'نسبة السنتر'],
+      ...d.groups.map((g) => [g.group_name, g.gross, g.net, g.month_gross, g.month_net, g.center_percent + '%']),
+      [],
+      ['التاريخ', 'النوع', 'المجموعة', 'إجمالي الدفعة', 'نسبة السنتر', 'المبلغ', 'الملاحظة', 'سجلها', 'الإيصال'],
+      ...d.ledger.map((l) => [
+        String(l.date || '').slice(0, 10),
+        l.kind === 'accrual' ? 'استحقاق' : 'سحب',
+        l.group_name || '',
+        l.gross ?? '',
+        l.kind === 'accrual' ? l.center_percent + '%' : '',
+        l.amount,
+        l.note || '',
+        l.created_by || '',
+        l.receipt_no || '',
+      ]),
+    ];
+    const csvCell = (v) => {
+      let value = String(v ?? '');
+      if (typeof v === 'string' && /^[\s]*[=+@-]/.test(value)) value = "'" + value;
+      return '"' + value.replace(/"/g, '""') + '"';
+    };
+    const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wallet-${d.month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('تم تصدير كشف الحساب');
+  }
+  async function saveWalletTeacherRate() {
+    const d = state.walletData;
+    const input = $('#wallet-rate-form input[name=center_percent]');
+    await api('/api/wallet/rate', {
+      method: 'POST',
+      body: JSON.stringify({ teacher_id: d.teacher.id, center_percent: input.value === '' ? null : Number(input.value) }),
+    });
+    toast('تم حفظ نسبة السنتر للمعلم');
+    await renderPage();
+  }
+  async function saveWalletGroupRates() {
+    const inputs = $$('.wallet-group-rate');
+    for (const input of inputs) {
+      await api('/api/wallet/rate', {
+        method: 'POST',
+        body: JSON.stringify({ group_id: input.dataset.group, center_percent: input.value === '' ? null : Number(input.value) }),
+      });
+    }
+    toast('تم حفظ نسب المجموعات');
+    await renderPage();
+  }
+  function wireWallet() {
+    const app = $('#app');
+    app.addEventListener('change', async (e) => {
+      if (e.target.id === 'wallet-teacher') {
+        state.walletTeacher = e.target.value;
+        await renderPage();
+      }
+      if (e.target.id === 'wallet-month') {
+        state.walletMonth = e.target.value;
+        await renderPage();
+      }
+    });
+    app.addEventListener('submit', async (e) => {
+      if (e.target.id !== 'wallet-withdraw-form') return;
+      e.preventDefault();
+      try {
+        await submitWalletWithdrawal(e.target);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+    app.addEventListener('click', async (e) => {
+      try {
+        const rc = e.target.closest('[data-wallet-receipt]');
+        if (rc) return showWalletReceipt(rc.dataset.walletReceipt);
+        const a = e.target.closest('[data-action]');
+        const act = a && a.dataset.action;
+        if (act === 'wallet-withdraw') return walletWithdrawModal();
+        if (act === 'wallet-submit-withdraw') return await submitWalletWithdrawal($('#wallet-withdraw-form'));
+        if (act === 'wallet-export') return walletExportCsv();
+        if (act === 'wallet-print') return walletPrintStatement();
+        if (act === 'wallet-save-teacher-rate') return await saveWalletTeacherRate();
+        if (act === 'wallet-save-group-rates') return await saveWalletGroupRates();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+  function wireEvents(){
+  wireWallet();
+  $('#app').addEventListener('click',async e=>{
+    const page=e.target.closest('[data-page]')?.dataset.page;if(page){await navigate(page);return;}
+    const action=e.target.closest('[data-action]')?.dataset.action;
+    try{
+      if(action==='logout')return await logout();
+      if(action==='refresh')return await renderPage();
+      if(action==='toggle-nav'){state.mobileNav=!state.mobileNav;$('#sidebar')?.classList.toggle('open',state.mobileNav);return;}
+      if(action==='cancel-student'){state.editingStudent=null;return await renderPage();}
+      if(action==='cancel-group'){state.editingGroup=null;return await renderPage();}
+      if(action==='cancel-user'){state.editingUser=null;return await renderPage();}
+      if(action==='new-stocktake')return await openStocktake();
+      if(action==='submit-stocktake')return await submitStocktake();
+      if(action==='submit-parent-invite')return await submitParentInvite();
+      if(action==='submit-user-password')return await submitUserPassword(e.target.closest('[data-action]').dataset.userId);
+      if(action==='load-report')return await loadReport();
+      if(action==='export-report')return exportReport();
+      const closing=e.target.closest('[data-approve-closing]');if(closing)return await approveClosing(closing.dataset.approveClosing);
+      if(action==='save-attendance')return await submitAttendance();
+      if(action==='wa-bulk')return await waBulkModal();
+      if(action==='wa-msg')return await waMessageModal(e.target.closest('[data-action]').dataset.waMsg);
+      if(action==='copy-msg')return await copyText(e.target.closest('[data-action]').dataset.text||'');
+      if(action==='mark-code')return markAttendanceCode();
+      if(action==='scan-qr')return await scanQR();
+      if(action==='close-modal'){window._qrActive?.();window._qrStream?.getTracks().forEach(t=>t.stop());window._qrStream=null;return closeModal();}
+      if(action==='submit-payment')return await submitPayment();
+      if(action==='submit-stock')return await submitStock();
+      if(action==='save-template'){const id=e.target.dataset.id;const body=$('#template-form textarea').value;await api(`/api/messages/templates/${id}`,{method:'PUT',body:JSON.stringify({body})});closeModal();toast('تم تحديث قالب الرسالة');return await renderPage();}
+      if(action==='print-receipt'){toast("في النسخة التجريبية الطباعة متوقفة، الإيصال ظاهر على الشاشة.",true);return;}
+      if(action==='print-qr'){toast("في النسخة التجريبية الطباعة متوقفة، كود الطالب ظاهر على الشاشة.",true);return;}
+    }catch(err){toast(err.message,true);}
+  });
+  $('#app').addEventListener('submit',async e=>{
+    const f=e.target;try{
+      if(f.id==='login-form'){e.preventDefault();return await login(f);}
+      if(f.id==='student-form'){e.preventDefault();return await submitStudent(f);}
+      if(f.id==='group-form'){e.preventDefault();return await submitGroup(f);}
+      if(f.id==='user-form'){e.preventDefault();return await submitUser(f);}
+      if(f.id==='expense-form'){e.preventDefault();return await submitExpense(f);}
+      if(f.id==='inventory-form'){e.preventDefault();return await submitInventory(f);}
+      if(f.id==='change-password-form'){e.preventDefault();const d=serializeForm(f);await api('/api/auth/change-password',{method:'POST',body:JSON.stringify(d)});toast('تم تغيير كلمة المرور بنجاح');f.reset();return;}
+      if(f.id==='closing-form'){e.preventDefault();return await submitClosing(f);}
+      if(f.id==='grade-form'){e.preventDefault();return await submitGrades(f);}
+    }catch(err){e.preventDefault();toast(err.message,true);}
+  });
+  $('#app').addEventListener('change',async e=>{
+    if(e.target.matches('.student-group-check'))drawEnrollmentPricing();
+    if(e.target.id==='att-group'){state.attendanceGroup=e.target.value;await renderPage();}
+    if(e.target.id==='att-date'){state.attendanceDate=e.target.value;await renderPage();}
+    if(e.target.id==='user-role')toggleUserSubject();
+    if(e.target.id==='group-day-filter'){state.groupsDayFilter=e.target.value;await renderPage();}
+    if(e.target.id==='group-search'){state.groupsQuery=e.target.value;await renderPage();}
+    if(e.target.id==='grade-group'){state.gradesGroup=e.target.value;await renderPage();}
+    if(e.target.id==='grade-month'){state.gradesMonth=e.target.value||CURRENT_MONTH;await renderPage();}
+  });
+  $('#app').addEventListener('input',e=>{
+    if(e.target.id==='student-search')filterStudentTable(e.target.value);
+    if(e.target.id==='invoice-search')filterInvoices(e.target.value);
+    if(e.target.id==='audit-search')filterAudit(e.target.value);
+  });
+  $('#app').addEventListener('click',async e=>{
+    try{
+      const viewStudent=e.target.closest('[data-view-student]');if(viewStudent){state.studentId=viewStudent.dataset.viewStudent;state.page='student';await renderPage();window.scrollTo(0,0);return;}
+      const editProfile=e.target.closest('[data-edit-profile]');if(editProfile){const prof=state.studentProfile;if(!prof)return;state.editingStudent={...prof.student,groups:prof.groups.map(g=>({group_id:g.group_id,fee:g.fee,discount:g.discount,billing_cycle:g.billing_cycle}))};state.page='students';await renderPage();$('#student-form')?.scrollIntoView({behavior:'smooth'});return;}
+      const editUser=e.target.closest('[data-edit-user]');if(editUser){state.editingUser=state.users.find(u=>u.id===editUser.dataset.editUser);await renderPage();toggleUserSubject();$('#user-form')?.scrollIntoView({behavior:'smooth'});return;}
+      const edit=e.target.closest('[data-edit-student]');if(edit){state.editingStudent=state.students.find(s=>s.id===edit.dataset.editStudent);await renderPage();drawEnrollmentPricing();$('#student-form')?.scrollIntoView({behavior:'smooth'});return;}
+      const delStudent=e.target.closest('[data-delete-student]');if(delStudent){if(!demoConfirm('حذف الطالب وكل اشتراكاته وفواتيره؟'))return;await api(`/api/students/${delStudent.dataset.deleteStudent}`,{method:'DELETE',body:'{}'});toast('تم حذف الطالب');return await renderPage();}
+      const qr=e.target.closest('[data-qr-student]');if(qr)return await showQr(qr.dataset.qrStudent);
+      const parent=e.target.closest('[data-parent-student]');if(parent)return await showParentInvite(parent.dataset.parentStudent);
+      const gEx=e.target.closest('[data-grade-exam]');if(gEx){state.gradesExam=gEx.dataset.gradeExam||'';state.gradesMax=gEx.dataset.gradeMax?Number(gEx.dataset.gradeMax):null;await renderPage();return;}
+      const delG=e.target.closest('[data-del-grade]');if(delG)return await deleteGrade(delG.dataset.delGrade);
+      const pay=e.target.closest('[data-pay-invoice]');if(pay)return await paymentModal(pay.dataset.payInvoice);
+      const stock=e.target.closest('[data-stock]');if(stock)return inventoryMoveModal(stock.dataset.stock,stock.dataset.name);
+      const userPw=e.target.closest('[data-user-password]');if(userPw)return userPasswordModal(userPw.dataset.userPassword);
+      const user=e.target.closest('[data-user-toggle]');if(user){const active=user.dataset.active==='1';await api(`/api/users/${user.dataset.userToggle}/status?active=${active}`,{method:'PATCH',body:'{}'});toast(active?'تم تفعيل الحساب':'تم تعطيل الحساب');return await renderPage();}
+      const temp=e.target.closest('[data-template]');if(temp)return await editTemplate(temp.dataset.template);
+      const ge=e.target.closest('[data-edit-group]');if(ge){state.editingGroup=state.groups.find(g=>g.id===ge.dataset.editGroup);await renderPage();$('#group-form')?.scrollIntoView({behavior:'smooth'});return;}
+      const viewTake=e.target.closest('[data-view-stocktake]');if(viewTake)return stocktakeDetailsModal(viewTake.dataset.viewStocktake);
+      const st=e.target.closest('[data-approve-stocktake]');if(st)return await approveStocktake(st.dataset.approveStocktake);
+      const ga=e.target.closest('[data-archive-group]');if(ga){if(!demoConfirm('أرشفة المجموعة؟ سيتم الاحتفاظ بالحضور والفواتير التاريخية ولن تقبل تسجيلًا جديدًا.'))return;await api(`/api/groups/${ga.dataset.archiveGroup}/status?active=false`,{method:'PATCH',body:'{}'});toast('تمت أرشفة المجموعة');return await renderPage();}
+    }catch(err){toast(err.message,true);}
+  });
+}
+/* ===== v1.4: branding (owner settings), install icons, invoices, printing ===== */
+const MONTHS_AR=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const SET=()=>window.DEMO.getSettings();
+const DEFAULT_COLOR='#1763a6';
+function centerNameNow(){return SET().center_name||state.center?.name||window.DEMO.centerName();}
+function brandMark(style){const l=SET().logo;const st=style?` style="${style}"`:'';return l?`<div class="brand-mark has-logo"${st}><img src="${l}" alt="لوجو السنتر"></div>`:`<div class="brand-mark"${st}>SC</div>`;}
+function hexRgb(x){const m=/^#?([0-9a-f]{6})$/i.exec(x||'');if(!m)return [23,99,166];const n=parseInt(m[1],16);return [n>>16&255,n>>8&255,n&255];}
+function rgbHex(a){return '#'+a.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');}
+function shadeHex(x,f){return rgbHex(hexRgb(x).map(v=>v*f));}
+function mixWhite(x,k){return rgbHex(hexRgb(x).map(v=>v+(255-v)*k));}
+function setLink(sel,attrs){const el=document.querySelector(sel);if(!el)return;Object.keys(attrs).forEach(k=>el.setAttribute(k,attrs[k]));}
+function drawIcon(size,maskable,logoImg,color){
+  const c=document.createElement('canvas');c.width=c.height=size;const x=c.getContext('2d');
+  const bg=shadeHex(color,.42);
+  if(logoImg){x.fillStyle='#fff';x.fillRect(0,0,size,size);const pad=maskable?size*.14:size*.04;const box=size-pad*2;const r=Math.min(box/logoImg.width,box/logoImg.height);const w=logoImg.width*r,hh=logoImg.height*r;x.drawImage(logoImg,(size-w)/2,(size-hh)/2,w,hh);}
+  else{x.fillStyle=bg;x.fillRect(0,0,size,size);x.fillStyle='#fff';x.font='700 '+Math.round(size*(maskable?.3:.4))+'px "IBM Plex Sans Arabic",Arial,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('SC',size/2,size/2+size*.02);}
+  return c.toDataURL('image/png');
+}
+function buildManifest(name,icons,color){
+  const j={name:name+' - إدارة السنتر',short_name:name.length>14?name.slice(0,14):name,description:'نظام إدارة السنتر: الطلاب والمجموعات والحضور والتحصيل',lang:'ar',dir:'rtl',display:'standalone',orientation:'portrait',background_color:'#f3f6fa',theme_color:shadeHex(color,.42),
+    icons:[{src:icons.i192,sizes:'192x192',type:'image/png',purpose:'any'},{src:icons.i512,sizes:'512x512',type:'image/png',purpose:'any'},{src:icons.m512,sizes:'512x512',type:'image/png',purpose:'maskable'}]};
+  return 'data:application/manifest+json;charset=utf-8,'+encodeURIComponent(JSON.stringify(j));
+}
+function applyBranding(){
+  const s=SET();const color=s.color||DEFAULT_COLOR;const dark=shadeHex(color,.42);
+  let st=document.getElementById('theme-style');if(!st){st=document.createElement('style');st.id='theme-style';document.head.appendChild(st);}
+  st.textContent=s.color?`:root{--primary:${color};--primary-dark:${dark};--primary-soft:${mixWhite(color,.9)}}.login-visual{background:linear-gradient(145deg,${dark},${color})}.trend-fill{background:linear-gradient(90deg,${color},${mixWhite(color,.3)})}`:'';
+  setLink('meta[name=theme-color]',{content:dark});
+  const name=centerNameNow();
+  setLink('meta[name=apple-mobile-web-app-title]',{content:name});
+  setLink('meta[name=application-name]',{content:name});
+  const boot=document.querySelector('.boot .brand-mark');if(boot)boot.outerHTML=brandMark();
+  const def=window.__DEFAULT_BRAND;
+  if(!s.logo&&!s.color&&!s.center_name){setLink('link[rel=manifest]',{href:def.manifest});setLink('link[rel=icon]',{href:def.i192});setLink('link[rel=apple-touch-icon]',{href:def.a180});return;}
+  const finish=(img)=>{try{
+    const icons={a180:drawIcon(180,false,img,color),i192:drawIcon(192,false,img,color),i512:drawIcon(512,false,img,color),m512:drawIcon(512,true,img,color)};
+    setLink('link[rel=icon]',{href:icons.i192});setLink('link[rel=apple-touch-icon]',{href:icons.a180});setLink('link[rel=manifest]',{href:buildManifest(name,icons,color)});
+  }catch(e){}};
+  if(s.logo){const img=new Image();img.onload=()=>finish(img);img.onerror=()=>finish(null);img.src=s.logo;}else finish(null);
+}
+function saveSettingsAndRefresh(patch,msg){
+  window.DEMO.saveSettings(patch);
+  if(patch.center_name&&state.center)state.center.name=patch.center_name;
+  applyBranding();toast(msg);return renderPage();
+}
+async function settingsPage(){
+  if(state.user.role!=='owner')return '<div class="panel"><h2>هذه الشاشة للمالك فقط</h2></div>';
+  const s=SET();const color=s.color||DEFAULT_COLOR;
+  const swatches=['#1763a6','#0f6b4a','#6a3fb5','#b4492b','#a66b08','#c53c4b','#2f4858'].map(c=>`<button type="button" class="swatch${c.toLowerCase()===color.toLowerCase()?' on':''}" data-color="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('');
+  return pageHead('الإعدادات','تخصيص اسم السنتر واللوجو واللون. تتحفظ على هذا المتصفح وتفضل بعد إعادة التحميل.')+
+  panel('اسم السنتر',`<form id="center-name-form" class="settings-row"><div class="field" style="flex:1 1 220px;margin:0"><label for="center-name-input">الاسم</label><input id="center-name-input" name="center_name" maxlength="60" value="${h(centerNameNow())}"></div><button type="button" class="btn btn-primary" data-action="save-center-name">حفظ الاسم</button></form><p class="small muted" style="margin-top:10px">يظهر في الشريط العلوي وشاشة الدخول والفواتير والإيصالات واسم التطبيق على الشاشة الرئيسية.</p>`)+
+  panel('لوجو السنتر',`<div class="settings-row"><div class="logo-preview">${brandMark('width:84px;height:84px;border-radius:22px;font-size:28px')}</div><div class="settings-actions"><label class="btn btn-primary" for="logo-input" id="logo-btn">تغيير اللوجو</label><input type="file" id="logo-input" accept="image/*" class="visually-hidden">${s.logo?'<button type="button" class="btn btn-ghost" data-action="remove-logo">إزالة اللوجو</button>':''}</div></div><p class="small muted" style="margin-top:10px">اختر صورة من التليفون. بتتقصّر تلقائيًا وتتحفظ في المتصفح، وتظهر في كل الشاشات وفي أيقونة التطبيق.${s.logo?'':' من غير صورة بتفضل علامة SC.'}</p>`)+
+  panel('اللون الأساسي',`<div class="swatches">${swatches}<label class="swatch custom" title="لون آخر"><input type="color" id="color-input" value="${h(color)}" aria-label="اختيار لون"><span>+</span></label></div>${s.color?'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:12px" data-action="reset-color">رجوع للون الافتراضي</button>':''}`)+
+  panel('تثبيت التطبيق على الشاشة الرئيسية',`<p class="small" style="margin:0;line-height:1.9">على أندرويد (كروم): القائمة ⋮ ثم «إضافة إلى الشاشة الرئيسية». على آيفون (سفاري): زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». الأيقونة والاسم بيتاخدوا من اللوجو واسم السنتر اللي فوق. النسخة دي ملف واحد، فمش بتشتغل أوفلاين بالكامل.</p>`);
+}
+function handleLogoFile(file){
+  if(!file)return;
+  if(!/^image\//.test(file.type)){toast('اختر ملف صورة',true);return;}
+  const fr=new FileReader();
+  fr.onerror=()=>toast('تعذر قراءة الصورة',true);
+  fr.onload=()=>{const img=new Image();
+    img.onerror=()=>toast('تعذر فتح الصورة. جرّب صورة تانية',true);
+    img.onload=()=>{const S=512;const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,S,S);
+      const r=Math.min(S/img.width,S/img.height);const w=img.width*r,hh=img.height*r;x.drawImage(img,(S-w)/2,(S-hh)/2,w,hh);
+      let data=c.toDataURL('image/png');if(data.length>700000)data=c.toDataURL('image/jpeg',.88);
+      try{saveSettingsAndRefresh({logo:data},'تم تغيير اللوجو');}catch(e){toast(e.message,true);}};
+    img.src=fr.result;};
+  fr.readAsDataURL(file);
+}
+
+/* ---- invoices ---- */
+const KIND_LABEL={subscription:'اشتراك شهري',discount:'خصم',other:'بند آخر',arrears:'متأخرات سابقة'};
+function isManager(){return state.user&&(state.user.role==='owner'||state.user.role==='secretary');}
+function invBadge(i){return i.status==='paid'?badge('مدفوع','green'):i.status==='partial'?badge('جزئي','amber'):i.status==='carried'?badge('مرحّلة','gray'):badge('غير مدفوع','red');}
+function invActions(i){if(!isManager())return '—';return `<div class="row-actions"><button class="btn btn-secondary btn-sm" data-view-invoice="${i.id}">عرض / طباعة</button>${i.balance>0?`<button class="btn btn-primary btn-sm" data-pay-invoice="${i.id}">تسجيل دفع</button>`:''}</div>`;}
+function invRowHtml(kind,label,amount){return `<div class="inv-row"><select class="inv-kind" aria-label="نوع البند"><option value="subscription"${kind==='subscription'?' selected':''}>اشتراك شهري</option><option value="discount"${kind==='discount'?' selected':''}>خصم</option><option value="other"${kind==='other'?' selected':''}>بند آخر</option></select><input class="inv-label" placeholder="الوصف" value="${h(label||'')}" aria-label="الوصف"><input class="inv-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="المبلغ" value="${amount===''||amount==null?'':h(amount)}" aria-label="المبلغ"><button type="button" class="link-btn" data-action="inv-del-row">حذف</button></div>`;}
+function invTotal(){
+  let t=0;$$('#invoice-form .inv-row').forEach(r=>{const a=Number(r.querySelector('.inv-amt').value)||0;t+=r.querySelector('.inv-kind').value==='discount'?-a:a;});
+  const ar=$('#inv-carry');if(ar&&ar.checked)t+=Number(ar.dataset.amount||0);
+  const el=$('#inv-total');if(el)el.innerHTML=`الإجمالي: <strong class="money">${money(t)}</strong>`;return t;
+}
+async function invoiceForm(studentId){
+  const students=await api('/api/students');state.students=students;
+  const opts=students.filter(s=>s.status!=='archived').map(s=>`<option value="${s.id}"${s.id===studentId?' selected':''}>${h(s.name)} (${h(s.code)})</option>`).join('');
+  const body=`<form id="invoice-form" onsubmit="return false"><div class="form-grid">
+  <div class="field span-2"><label>الطالب *</label><select name="student_id" id="inv-student"><option value="">اختر الطالب</option>${opts}</select></div>
+  <div class="field"><label>المجموعة</label><select name="group_id" id="inv-group"><option value="">رسوم عامة</option></select></div>
+  <div class="field"><label>الفترة *</label><input name="period_label" id="inv-period" value="${h(MONTHS_AR[new Date().getMonth()]+' '+new Date().getFullYear())}"></div>
+  <div class="field"><label>تاريخ الاستحقاق *</label><input name="due_date" id="inv-due" type="date" value="${TODAY_ISO}"></div>
+  <div class="field span-2"><label>البنود *</label><div id="inv-items">${invRowHtml('subscription','اشتراك شهري','')}</div><button type="button" class="btn btn-ghost btn-sm" data-action="inv-add-row" style="margin-top:6px;align-self:flex-start">+ إضافة بند</button></div>
+  <div class="field span-2"><label class="inv-check"><input type="checkbox" id="inv-carry" data-amount="0" disabled> ترحيل المتأخرات السابقة <span id="inv-arrears" class="muted small">(اختر الطالب)</span></label></div>
+  <div class="field span-2"><label>ملاحظات</label><input name="note" id="inv-note"></div></div><div class="notice" id="inv-total" style="margin-top:8px"></div></form>`;
+  modal('إصدار فاتورة',body,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-invoice">إصدار الفاتورة</button>`);
+  invTotal();if(studentId)await invStudentChanged(studentId);
+}
+async function invStudentChanged(id){
+  const g=$('#inv-group');const ar=$('#inv-carry');const arl=$('#inv-arrears');
+  if(!id){g.innerHTML='<option value="">رسوم عامة</option>';ar.checked=false;ar.disabled=true;ar.dataset.amount=0;arl.textContent='(اختر الطالب)';invTotal();return;}
+  const data=await api('/api/students/'+id);
+  const active=data.groups.filter(x=>x.status==='active');
+  g.innerHTML=active.map(x=>`<option value="${x.group_id}" data-fee="${x.net_fee}">${h(x.group_name)}</option>`).join('')+'<option value="">رسوم عامة</option>';
+  const first=$('#invoice-form .inv-row');const amt=first.querySelector('.inv-amt');
+  if(active.length&&first.querySelector('.inv-kind').value==='subscription'&&!amt.value){amt.value=active[0].net_fee;}
+  const out=Number(data.summary.outstanding||0);ar.dataset.amount=out;ar.checked=false;ar.disabled=out<=0;
+  arl.textContent=out>0?`(${money(out)} على ${data.summary.unpaid_invoices} فاتورة)`:'(لا توجد متأخرات)';
+  invTotal();
+}
+async function submitInvoice(){
+  const items=[];
+  $$('#invoice-form .inv-row').forEach(r=>{const label=r.querySelector('.inv-label').value.trim();const raw=r.querySelector('.inv-amt').value;if(!label&&!raw)return;items.push({kind:r.querySelector('.inv-kind').value,label,amount:Number(raw)});});
+  const student_id=$('#inv-student').value;
+  if(!student_id)throw new Error('اختر الطالب أولًا.');
+  if(!items.length)throw new Error('أضف بندًا واحدًا على الأقل.');
+  for(const it of items){if(!it.label)throw new Error('اكتب وصفًا لكل بند.');if(!(it.amount>0))throw new Error('مبلغ كل بند لازم يكون أكبر من صفر.');}
+  const d={student_id,group_id:$('#inv-group').value||null,period_label:$('#inv-period').value.trim(),due_date:$('#inv-due').value,note:$('#inv-note').value.trim(),items,carry_arrears:$('#inv-carry').checked};
+  if(!d.period_label)throw new Error('اكتب الفترة.');
+  if(!d.due_date)throw new Error('اختر تاريخ الاستحقاق.');
+  const r=await api('/api/finance/invoices',{method:'POST',body:JSON.stringify(d)});
+  closeModal();toast(`تم إصدار الفاتورة ${r.number}`);await renderPage();await invoiceModal(r.id);
+}
+async function invoiceModal(id){
+  const d=await api('/api/finance/invoices/'+id);const i=d.invoice;
+  const itemRows=d.items.map(it=>`<tr><td>${h(it.label)}${KIND_LABEL[it.kind]&&KIND_LABEL[it.kind]!==it.label?`<div class="small muted">${h(KIND_LABEL[it.kind])}</div>`:''}</td><td class="num-cell"><span class="num">${it.amount<0?'−':''}${money(Math.abs(it.amount))}</span></td></tr>`).join('');
+  const payRows=d.payments.filter(p=>!p.voided_at).map(p=>`<tr><td>${h(p.receipt_no)} · ${h(PAY_METHOD[p.method]||p.method)}<div class="small muted">${fmtDate(p.paid_at)}</div></td><td class="num-cell"><span class="num">${money(p.amount)}</span></td></tr>`).join('');
+  const st=i.status==='paid'?'مدفوعة':i.status==='partial'?'مدفوعة جزئيًا':i.status==='carried'?'مرحّلة إلى '+h(d.carried_number||'فاتورة أحدث'):'غير مدفوعة';
+  const logo=SET().logo?`<img class="doc-logo" src="${SET().logo}" alt="">`:'';
+  modal('فاتورة',`<div id="invoice-print" class="doc" style="text-align:center;padding:10px">${logo}<h2>${h(d.center_name)}</h2><h3>فاتورة رقم ${h(d.number)}</h3><div class="divider"></div>
+  <p>الطالب: <strong>${h(i.student_name)}</strong> (${h(i.student_code)})</p><p>المجموعة: ${h(i.group_name)}</p><p>الفترة: ${h(i.period_label)} · الاستحقاق: ${fmtDate(i.due_date)}</p>
+  <table class="doc-table"><thead><tr><th>البند</th><th class="num-cell">المبلغ</th></tr></thead><tbody>${itemRows}<tr class="tot"><td>إجمالي الفاتورة</td><td class="num-cell"><span class="num">${money(d.total)}</span></td></tr></tbody></table>
+  ${payRows?`<table class="doc-table"><thead><tr><th>الدفعات</th><th class="num-cell">المبلغ</th></tr></thead><tbody>${payRows}</tbody></table>`:''}
+  <p>المدفوع: <strong>${money(i.paid)}</strong> · المتبقي: <strong class="money">${money(i.balance)}</strong></p><p>الحالة: <strong>${st}</strong></p>${d.note?`<p>ملاحظات: ${h(d.note)}</p>`:''}<p>صدرت بواسطة: ${h(d.issued_by)} · ${fmtDate(d.created_at)}</p>
+  <div class="divider"></div><p class="small muted">هذه الفاتورة صادرة من نظام إدارة السنتر.</p></div>`,
+  `<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>${i.balance>0?`<button class="btn btn-primary" data-pay-invoice="${i.id}">تسجيل دفع</button>`:''}<button class="btn btn-secondary" data-action="print-doc" data-target="invoice-print">طباعة / حفظ PDF</button>`);
+}
+function printDoc(id){
+  const el=document.getElementById(id);if(!el)return;
+  document.getElementById('print-sheet')?.remove();
+  const ps=document.createElement('div');ps.id='print-sheet';ps.setAttribute('dir','rtl');ps.innerHTML=el.innerHTML;document.body.appendChild(ps);document.body.classList.add('printing');
+  const done=()=>{document.body.classList.remove('printing');ps.remove();window.removeEventListener('afterprint',done);};
+  window.addEventListener('afterprint',done);
+  try{window.print();}catch(e){done();toast('تعذر فتح الطباعة في هذا المتصفح',true);}
+}
+
+(function(){
+  const root=document.getElementById('app');
+  root.addEventListener('click',async e=>{
+    try{
+      const a=e.target.closest('[data-action]');const act=a&&a.dataset.action;
+      if(act==='save-center-name'){const v=$('#center-name-input').value.trim();if(!v)throw new Error('اكتب اسم السنتر.');return await saveSettingsAndRefresh({center_name:v},'تم حفظ اسم السنتر');}
+      if(act==='remove-logo')return await saveSettingsAndRefresh({logo:''},'تم إزالة اللوجو');
+      if(act==='reset-color')return await saveSettingsAndRefresh({color:''},'رجع اللون الافتراضي');
+      if(act==='inv-add-row'){$('#inv-items').insertAdjacentHTML('beforeend',invRowHtml('other','',''));return;}
+      if(act==='inv-del-row'){const rows=$$('#invoice-form .inv-row');if(rows.length>1)a.closest('.inv-row').remove();invTotal();return;}
+      if(act==='submit-invoice')return await submitInvoice();
+      if(act==='print-doc')return printDoc(a.dataset.target);
+      const sw=e.target.closest('[data-color]');if(sw)return await saveSettingsAndRefresh({color:sw.dataset.color},'تم تغيير اللون');
+      const issue=e.target.closest('[data-issue-invoice]');if(issue)return await invoiceForm(issue.dataset.issueInvoice||'');
+      const vi=e.target.closest('[data-view-invoice]');if(vi)return await invoiceModal(vi.dataset.viewInvoice);
+    }catch(err){toast(err.message,true);}
+  });
+  root.addEventListener('change',async e=>{
+    try{
+      if(e.target.id==='logo-input'){const f=e.target.files&&e.target.files[0];e.target.value='';return handleLogoFile(f);}
+      if(e.target.id==='color-input')return await saveSettingsAndRefresh({color:e.target.value},'تم تغيير اللون');
+      if(e.target.id==='inv-student')return await invStudentChanged(e.target.value);
+      if(e.target.id==='inv-group'){const first=$('#invoice-form .inv-row');const fee=e.target.selectedOptions[0]?.dataset.fee;if(fee&&first&&first.querySelector('.inv-kind').value==='subscription'){first.querySelector('.inv-amt').value=fee;}invTotal();}
+      if(e.target.matches('#invoice-form .inv-kind')){const lab=e.target.closest('.inv-row').querySelector('.inv-label');const d={subscription:'اشتراك شهري',discount:'خصم',other:''};if(!lab.value||Object.values(d).includes(lab.value))lab.value=d[e.target.value];invTotal();}
+      if(e.target.id==='inv-carry')invTotal();
+    }catch(err){toast(err.message,true);}
+  });
+  root.addEventListener('input',e=>{if(e.target.matches('#invoice-form .inv-amt'))invTotal();});
+  root.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='center-name-input'){e.preventDefault();$('[data-action=save-center-name]').click();}});
+})();
+window.__DEFAULT_BRAND=window.__DEFAULT_BRAND||{};
+applyBranding();
+
+wireEvents();
+boot();
+
+
+;
+
+/* Server-mode additions: settings load, centre sign-up screen. */
+(function () {
+  const _renderLogin = renderLogin;
+  renderLogin = function () {
+    _renderLogin();
+    const card = document.querySelector('.login-card');
+    if (card && !card.querySelector('#goto-register')) {
+      card.insertAdjacentHTML('beforeend',
+        '<p class="small muted" style="margin-top:16px;text-align:center">ما عندكش حساب؟ ' +
+        '<a href="#" id="goto-register" style="font-weight:700">اعمل حساب سنتر جديد</a></p>');
+      document.getElementById('goto-register').addEventListener('click', function (e) {
+        e.preventDefault();
+        renderRegister();
+      });
+    }
+  };
+
+  window.renderRegister = function () {
+    document.getElementById('app').innerHTML =
+      '<div class="login-shell"><section class="login-visual">' + brandMark() +
+      '<h1>ابدأ سنترك<br>في دقيقة.</h1><p>اعمل حساب سنترك، وادخل بيه من أي جهاز. بيانات سنترك بتتحفظ على السيرفر ومحدش تاني بيشوفها.</p></section>' +
+      '<section class="login-panel"><form class="login-card" id="register-form">' + brandMark('margin-bottom:22px') +
+      '<h2>حساب سنتر جديد</h2><p>اكتب بيانات السنتر وحساب المدير.</p>' +
+      '<div class="field"><label for="r-center-name">اسم السنتر</label><input id="r-center-name" name="center_name" required placeholder="مثال: سنتر النخبة" autofocus></div>' +
+      '<div class="field"><label for="r-owner-name">اسمك</label><input id="r-owner-name" name="owner_name" required placeholder="اسم مدير السنتر"></div>' +
+      '<div class="field"><label for="r-phone">رقم الموبايل (اختياري)</label><input id="r-phone" name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></div>' +
+      '<div class="field"><label for="r-username">اسم المستخدم</label><input id="r-username" name="username" required autocomplete="username" placeholder="حروف إنجليزي وأرقام" dir="ltr"></div>' +
+      '<div class="field"><label for="r-password">كلمة المرور</label><input id="r-password" name="password" type="password" required autocomplete="new-password" placeholder="8 حروف على الأقل" dir="ltr"></div>' +
+      '<div class="field"><label for="r-code">كود السنتر (اختياري)</label><input id="r-code" name="center_code" placeholder="لو سيبته فاضي هنعملك واحد" dir="ltr"></div>' +
+      '<button class="btn btn-primary" style="width:100%;margin-top:12px" type="submit">إنشاء الحساب</button>' +
+      '<p class="small muted" style="margin-top:16px;text-align:center"><a href="#" id="goto-login" style="font-weight:700">رجوع لتسجيل الدخول</a></p>' +
+      '</form></section></div>';
+    document.getElementById('goto-login').addEventListener('click', function (e) {
+      e.preventDefault();
+      renderLogin();
+    });
+  };
+
+  document.addEventListener('submit', async function (e) {
+    const f = e.target;
+    if (!f || f.id !== 'register-form') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fd = new FormData(f);
+    const payload = {
+      center_name: String(fd.get('center_name') || '').trim(),
+      owner_name: String(fd.get('owner_name') || '').trim(),
+      phone: String(fd.get('phone') || '').trim(),
+      username: String(fd.get('username') || '').trim(),
+      password: String(fd.get('password') || ''),
+      center_code: String(fd.get('center_code') || '').trim() || null,
+    };
+    try {
+      const r = await window.DEMO.api('/api/auth/register-center', { method: 'POST', body: JSON.stringify(payload) });
+      state.user = r.user; state.csrf = r.csrf_token; state.center = r.center;
+      state.page = 'dashboard';
+      await window.DEMO.loadSettings();
+      await renderPage();
+      toast('تم إنشاء حساب السنتر. أهلاً بيك.');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }, true);
+
+  const _boot = boot;
+  boot = async function () {
+    try {
+      const me = await api('/api/auth/me');
+      state.user = me.user; state.center = me.center; state.csrf = me.csrf_token;
+      state.page = state.user.role === 'parent' ? 'parent' : (state.user.role === 'student' ? 'my-grades' : 'dashboard');
+      await window.DEMO.loadSettings();
+      await renderPage();
+    } catch (e) { renderLogin(); }
+  };
+
+  const _login = login;
+  login = async function (form) {
+    const fd = new FormData(form);
+    try {
+      const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({
+        username: fd.get('username'), password: fd.get('password'),
+        center_code: (fd.get('center_code') || '').trim() || null }) });
+      state.user = r.user; state.csrf = r.csrf_token;
+      state.page = state.user.role === 'parent' ? 'parent' : (state.user.role === 'student' ? 'my-grades' : 'dashboard');
+      const m = await api('/api/auth/me'); state.center = m.center;
+      await window.DEMO.loadSettings();
+      await renderPage();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const _logout = logout;
+  logout = async function () {
+    try { await window.DEMO.api('/api/auth/logout', { method: 'POST', body: '{}' }); } catch (e) {}
+    state.user = null; state.csrf = '';
+    renderLogin();
+  };
+})();
+
+;
+
+/* Server-mode additions: report card links, Excel import/export, WhatsApp outbox screen.
+   Loaded after the app script; wraps the page renderers and adds its own handlers. */
+(function () {
+  const call = (p, o) => window.DEMO.api(p, o || {});
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ---- expired subscription: one clear screen instead of broken pages ---- */
+  function planBlocked(message) {
+    const app = document.getElementById('app');
+    if (!app || document.getElementById('plan-blocked')) return;
+    app.innerHTML = '<div class="login-shell"><section class="login-panel"><div class="login-card" id="plan-blocked">' +
+      brandMark('margin-bottom:18px') +
+      '<h2>الاشتراك محتاج تجديد</h2>' +
+      '<p style="line-height:1.9">' + esc(message) + '</p>' +
+      '<button class="btn btn-primary" style="width:100%;margin-top:14px" data-action="plan-refresh">تحديث بعد التجديد</button>' +
+      '</div></section></div>';
+  }
+
+  const rawApi = window.DEMO.api;
+  window.DEMO.api = async function (path, opts) {
+    try {
+      return await rawApi(path, opts);
+    } catch (err) {
+      if (err && err.status === 402) planBlocked(err.message);
+      throw err;
+    }
+  };
+
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-action="plan-refresh"]')) {
+      e.preventDefault();
+      window.location.reload();
+    }
+  });
+
+  function card(title, body, hint) {
+    return '<div class="panel"><h2>' + title + '</h2>' + body + (hint ? '<p class="small muted" style="margin-top:10px">' + hint + '</p>' : '') + '</div>';
+  }
+
+  function importInput(kind, label, primary) {
+    return '<label class="btn ' + (primary ? 'btn-primary' : 'btn-secondary') + '" for="xl-import-' + kind + '">' + label + '</label>' +
+      '<input type="file" id="xl-import-' + kind + '" class="visually-hidden" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" data-import-kind="' + kind + '">';
+  }
+
+  function excelPanel(cfg) {
+    const buttons = cfg.exports.map((x) => '<a class="btn btn-secondary" href="' + x.href + '">' + x.label + '</a>').join('') +
+      cfg.imports.map((x) => importInput(x.kind, x.label, false)).join('');
+    return card(cfg.title, '<div class="settings-actions" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' + buttons + '</div>', cfg.hint);
+  }
+
+  /* ---- page wrappers ---- */
+  const _studentsPage = studentsPage;
+  studentsPage = async function () {
+    const html = await _studentsPage();
+    if (!isManager()) return html;
+    return html + excelPanel({
+      title: 'Excel',
+      exports: [{ label: 'تصدير الطلاب', href: '/api/export/students' }],
+      imports: [{ kind: 'students', label: 'استيراد طلاب من ملف' }],
+      hint: 'أعمدة الاستيراد: اسم الطالب، ولي الأمر، واتساب ولي الأمر، الصف الدراسي، المجموعة، ملاحظات. الطالب الموجود بنفس الاسم والرقم بيتخطى.',
+    });
+  };
+
+  const _financePage = financePage;
+  financePage = async function () {
+    const html = await _financePage();
+    if (!isManager()) return html;
+    return html + excelPanel({
+      title: 'Excel',
+      exports: [
+        { label: 'تصدير الفواتير', href: '/api/export/invoices' },
+        { label: 'تصدير المدفوعات', href: '/api/export/payments' },
+      ],
+      imports: [
+        { kind: 'invoices', label: 'استيراد فواتير' },
+        { kind: 'payments', label: 'استيراد مدفوعات' },
+      ],
+      hint: 'الفواتير: الطالب (أو الكود)، المجموعة، الفترة، المبلغ، تاريخ الاستحقاق. المدفوعات: الطالب، المبلغ، طريقة الدفع، الفترة أو رقم الفاتورة.',
+    });
+  };
+
+  const _attendancePage = attendancePage;
+  attendancePage = async function () {
+    const html = await _attendancePage();
+    if (!isManager() && !(state.user && state.user.role === 'teacher')) return html;
+    const gid = state.attendanceGroup || '';
+    const month = String(state.attendanceDate || '').slice(0, 7);
+    return html + excelPanel({
+      title: 'Excel',
+      exports: [{ label: 'تصدير حضور الشهر', href: '/api/export/attendance?group_id=' + encodeURIComponent(gid) + '&month=' + encodeURIComponent(month) }],
+      imports: isManager() ? [{ kind: 'attendance', label: 'استيراد حضور' }] : [],
+      hint: 'الاستيراد: صف لكل طالب — المجموعة، التاريخ، الطالب (أو الكود)، الحالة (حاضر / غائب / متأخر / غياب بعذر).',
+    });
+  };
+
+  const _studentProfilePage = studentProfilePage;
+  studentProfilePage = async function () {
+    const html = await _studentProfilePage();
+    const id = state.studentId;
+    if (!id || !isManager()) return html;
+    const buttons = '<button class="btn btn-secondary" data-report-card="' + id + '">كارت التقرير / لينك ولي الأمر</button>' +
+      '<button class="btn btn-ghost" data-report-revoke="' + id + '">إلغاء اللينك</button>';
+    if (html.indexOf('<div class="head-actions">') >= 0) {
+      return html.replace('<div class="head-actions">', '<div class="head-actions">' + buttons);
+    }
+    return html;
+  };
+
+  /* ---- report card link ---- */
+  document.addEventListener('click', async function (e) {
+    const mk = e.target.closest('[data-report-card]');
+    if (mk) {
+      e.preventDefault();
+      const id = mk.dataset.reportCard;
+      const win = window.open('', '_blank');
+      try {
+        const r = await call('/api/report-link', { method: 'POST', body: JSON.stringify({ student_id: id }) });
+        if (win) win.location = r.url; else window.location = r.url;
+        toast('اللينك جاهز — ابعته لولي الأمر.');
+      } catch (err) {
+        if (win) win.close();
+        toast(err.message, true);
+      }
+      return;
+    }
+    const rv = e.target.closest('[data-report-revoke]');
+    if (rv) {
+      e.preventDefault();
+      if (!demoConfirm('إلغاء لينك كارت التقرير؟ اللينك القديم هيقف عن الشغل.')) return;
+      try {
+        await call('/api/report-link/revoke', { method: 'POST', body: JSON.stringify({ student_id: rv.dataset.reportRevoke }) });
+        toast('تم إلغاء اللينك.');
+      } catch (err) { toast(err.message, true); }
+    }
+  });
+
+  /* ---- excel import ---- */
+  function toBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    let out = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(out);
+  }
+
+  document.addEventListener('change', async function (e) {
+    const input = e.target.closest('[data-import-kind]');
+    if (!input || !input.files || !input.files[0]) return;
+    const file = input.files[0];
+    const kind = input.dataset.importKind;
+    input.value = '';
+    if (file.size > 6 * 1024 * 1024) { toast('الملف كبير جدًا (الحد ٦ ميجا).', true); return; }
+    toast('جاري قراءة الملف...');
+    try {
+      const b64 = toBase64(await file.arrayBuffer());
+      const r = await call('/api/import/' + kind, { method: 'POST', body: JSON.stringify({ filename: file.name, data_base64: b64 }) });
+      const errs = (r.errors || []).length
+        ? '<div class="notice" style="margin-top:10px"><strong>ملاحظات (' + r.errors.length + '):</strong><ul style="margin:6px 18px 0;padding:0;font-size:12.5px">' +
+          r.errors.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>'
+        : '';
+      modal('نتيجة الاستيراد',
+        '<div class="profile-grid">' +
+        '<div class="info-line"><span>صفوف في الملف</span><strong>' + Number(r.total || 0).toLocaleString('en-US') + '</strong></div>' +
+        '<div class="info-line"><span>تم تسجيلها</span><strong>' + Number(r.created || 0).toLocaleString('en-US') + '</strong></div>' +
+        '<div class="info-line"><span>متخطية (موجودة)</span><strong>' + Number(r.skipped || 0).toLocaleString('en-US') + '</strong></div>' +
+        '</div>' + errs,
+        '<button class="btn btn-primary" data-action="close-modal">تمام</button>');
+      await renderPage();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  /* ---- whatsapp outbox (dry until credentials are entered) ---- */
+  function waPanel() {
+    return '<div id="wa-panel"><div class="panel"><h2>واتساب تلقائي</h2>' +
+      '<p class="small muted">لما تتحط بيانات واتساب الرسمية (Meta) وتتشغّل، البرنامج يبعت تلقائيًا: إشعار غياب، فاتورة مستحقة، وإيصال دفع. من غير البيانات دي كل الرسائل بتتسجل هنا في السجل بس ومبتتبعتش.</p>' +
+      '<form id="wa-form" class="form-grid">' +
+      '<div class="field span-2"><label class="check-row"><input type="checkbox" name="wa_enabled" id="wa-enabled"> تشغيل الإرسال الفعلي</label></div>' +
+      '<div class="field"><label>Phone number ID</label><input name="wa_phone_id" dir="ltr" placeholder="من WhatsApp Manager"></div>' +
+      '<div class="field"><label>WhatsApp Business Account ID</label><input name="wa_waba_id" dir="ltr" placeholder="اختياري"></div>' +
+      '<div class="field span-2"><label>Access token (دائم)</label><input name="wa_token" type="password" dir="ltr" placeholder="سيبه فاضي لو مش عايز تغيّره"><p class="small muted" id="wa-token-state" style="margin:4px 0 0"></p></div>' +
+      '<div class="field"><label>اسم قالب الغياب</label><input name="wa_tpl_absence" dir="ltr" value="absence_notice"></div>' +
+      '<div class="field"><label>اسم قالب الفاتورة</label><input name="wa_tpl_invoice_due" dir="ltr" value="invoice_due"></div>' +
+      '<div class="field"><label>اسم قالب الإيصال</label><input name="wa_tpl_receipt" dir="ltr" value="payment_receipt"></div>' +
+      '<div class="field"><label>لغة القوالب</label><input name="wa_lang" dir="ltr" value="ar"></div>' +
+      '<div class="form-actions"><button class="btn btn-primary" type="submit">حفظ إعدادات واتساب</button></div>' +
+      '</form>' +
+      '<div class="divider"></div>' +
+      '<div class="inline-form"><div class="field"><label>رقم للتجربة</label><input id="wa-test-phone" dir="ltr" placeholder="01xxxxxxxxx"></div>' +
+      '<button class="btn btn-secondary" type="button" data-action="wa-test">إرسال رسالة تجريبية</button></div>' +
+      '<div id="wa-templates" style="margin-top:12px"></div>' +
+      '</div>' +
+      '<div class="panel"><h2>سجل الرسائل</h2><div id="wa-log"><p class="small muted">جاري التحميل...</p></div></div></div>';
+  }
+
+  const WA_STATUS = { pending: 'في الانتظار', dry: 'مسجلة (وضع تجريبي)', sent: 'اتبعتت', failed: 'فشلت' };
+  const WA_KIND = { absence: 'غياب', invoice_due: 'فاتورة مستحقة', receipt: 'إيصال دفع' };
+
+  async function loadWa() {
+    const host = document.getElementById('wa-log');
+    if (!host) return;
+    let data;
+    try { data = await call('/api/wa/log'); } catch (err) { host.innerHTML = '<p class="small muted">' + esc(err.message) + '</p>'; return; }
+    const s = window.DEMO.getSettings() || {};
+    const set = (name, v) => { const el = document.querySelector('#wa-form [name="' + name + '"]'); if (el && v != null && v !== '') el.value = v; };
+    set('wa_phone_id', s.wa_phone_id); set('wa_waba_id', s.wa_waba_id); set('wa_lang', s.wa_lang || 'ar');
+    set('wa_tpl_absence', s.wa_tpl_absence || 'absence_notice');
+    set('wa_tpl_invoice_due', s.wa_tpl_invoice_due || 'invoice_due');
+    set('wa_tpl_receipt', s.wa_tpl_receipt || 'payment_receipt');
+    const en = document.getElementById('wa-enabled');
+    if (en) en.checked = !!s.wa_enabled;
+    const stateEl = document.getElementById('wa-token-state');
+    if (stateEl) stateEl.textContent = s.wa_token_set ? 'فيه توكن محفوظ. لو كتبت واحد جديد هيحل محل القديم.' : 'مفيش توكن محفوظ لسه.';
+
+    const c = data.counts || {};
+    const status = data.ready
+      ? '<span class="badge badge-green">الإرسال شغال</span>'
+      : (data.enabled ? '<span class="badge badge-amber">متشغّل بس ناقص بيانات</span>' : '<span class="badge badge-gray">وضع تجريبي — مش بيبعت</span>');
+    const rows = (data.rows || []).map((r) => [
+      '<strong>' + esc(WA_KIND[r.kind] || r.kind) + '</strong>',
+      esc(r.student_name || '—'),
+      '<span dir="ltr">' + esc(r.to_phone) + '</span>',
+      '<span class="small">' + esc(String(r.body || '').slice(0, 70)) + '</span>',
+      r.status === 'sent' ? badge('اتبعتت', 'green') : r.status === 'failed' ? badge('فشلت', 'red') : r.status === 'dry' ? badge('تجريبي', 'gray') : badge('في الانتظار', 'amber'),
+      '<span class="small muted">' + esc(fmtTime(r.created_at)) + (r.last_error ? ' · ' + esc(r.last_error) : '') + '</span>',
+    ]);
+    host.innerHTML = '<div class="inline-form" style="margin-bottom:10px;align-items:center">' + status +
+      '<span class="small muted">في الانتظار: ' + Number(c.pending || 0) + ' · مسجلة تجريبي: ' + Number(c.dry || 0) + ' · اتبعتت: ' + Number(c.sent || 0) + ' · فشلت: ' + Number(c.failed || 0) + '</span></div>' +
+      table(['النوع', 'الطالب', 'الرقم', 'النص', 'الحالة', 'الوقت'], rows, 'مفيش رسائل مسجلة بعد.');
+
+    const tpl = document.getElementById('wa-templates');
+    if (tpl && data.templates) {
+      tpl.innerHTML = '<h3 style="font-size:13px;margin:0 0 8px">القوالب اللي لازم تتوافق عليها في Meta (نوع utility)</h3>' +
+        data.templates.map((t) =>
+          '<div class="notice" style="margin-bottom:8px"><strong>' + esc(t.title) + '</strong> · <span dir="ltr">' + esc(t.template) + '</span>' +
+          '<div class="small" style="margin-top:4px;direction:rtl">' + esc(t.body) + '</div>' +
+          '<div class="small muted">المتغيرات بالترتيب: ' + t.params.map(esc).join('، ') + '</div></div>').join('');
+    }
+  }
+
+  const _settingsPage = settingsPage;
+  settingsPage = async function () {
+    const html = await _settingsPage();
+    if (!state.user || state.user.role !== 'owner') return html;
+    return html + waPanel();
+  };
+
+  const _renderPage = renderPage;
+  renderPage = async function () {
+    await _renderPage();
+    try { if (state.page === 'settings' && state.user && state.user.role === 'owner') await loadWa(); } catch (e) {}
+  };
+
+  document.addEventListener('submit', async function (e) {
+    const form = e.target;
+    if (!form || form.id !== 'wa-form') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fd = new FormData(form);
+    const patch = {
+      wa_enabled: !!document.getElementById('wa-enabled').checked,
+      wa_phone_id: String(fd.get('wa_phone_id') || '').trim(),
+      wa_waba_id: String(fd.get('wa_waba_id') || '').trim(),
+      wa_token: String(fd.get('wa_token') || '').trim(),
+      wa_lang: String(fd.get('wa_lang') || 'ar').trim() || 'ar',
+      wa_tpl_absence: String(fd.get('wa_tpl_absence') || '').trim(),
+      wa_tpl_invoice_due: String(fd.get('wa_tpl_invoice_due') || '').trim(),
+      wa_tpl_receipt: String(fd.get('wa_tpl_receipt') || '').trim(),
+    };
+    try {
+      await window.DEMO.saveSettings(patch);
+      form.querySelector('[name="wa_token"]').value = '';
+      toast('تم حفظ إعدادات واتساب.');
+      await loadWa();
+    } catch (err) { toast(err.message, true); }
+  }, true);
+
+  document.addEventListener('click', async function (e) {
+    const t = e.target.closest('[data-action="wa-test"]');
+    if (!t) return;
+    e.preventDefault();
+    const phone = (document.getElementById('wa-test-phone') || {}).value || '';
+    try {
+      const r = await call('/api/wa/test', { method: 'POST', body: JSON.stringify({ phone: phone }) });
+      toast('اتسجلت رسالة تجريبية للرقم ' + r.phone + '. شوف السجل تحت.');
+      await loadWa();
+    } catch (err) { toast(err.message, true); }
+  });
+})();
+
+
+;
+
+/* Polish: a consistent icon on every page head, panel, empty state and action,
+   plus restrained motion. Icons are inline SVG from the app's own set — no
+   network requests, no emoji, one stroke weight. */
+(function () {
+  const S = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+  Object.assign(ICONS, {
+    plus: S('<path d="M12 5.5v13M5.5 12h13"/>'),
+    check: S('<path d="m4.5 12.5 5 5 10-10.5"/>'),
+    download: S('<path d="M12 3.5v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 20.5h15"/>'),
+    upload: S('<path d="M12 20.5v-11"/><path d="m7.5 13.5 4.5-4.5 4.5 4.5"/><path d="M4.5 3.5h15"/>'),
+    print: S('<path d="M7 8V3.5h10V8"/><rect x="3.5" y="8" width="17" height="8" rx="2.4"/><path d="M7 14h10v6.5H7z"/>'),
+    teacher: S('<circle cx="12" cy="7.5" r="3.2"/><path d="M4.5 20.5c0-3.6 3.3-6.4 7.5-6.4s7.5 2.8 7.5 6.4"/><path d="M3 5.5 12 2l9 3.5"/>'),
+    clock: S('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/>'),
+    edit: S('<path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-3-3l-10 10v3Z"/><path d="m14 6.5 3 3"/>'),
+    trash: S('<path d="M4.5 7h15"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l.8 12.5h9.4L17.5 7"/>'),
+    mail: S('<rect x="3" y="5.5" width="18" height="13" rx="2.6"/><path d="m3.8 7 8.2 6 8.2-6"/>'),
+    refresh: S('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 4v4.5H16"/>'),
+    inbox: S('<path d="M3.5 13.5 6 5.5h12l2.5 8v4a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2v-4Z"/><path d="M3.5 13.5H9l1 2.5h4l1-2.5h5.5"/>'),
+    cash: S('<path d="M3 7.5h18v9H3z"/><circle cx="12" cy="12" r="2.4"/><path d="M6 12h.01M18 12h.01"/>'),
+    book: S('<path d="M4 5.5c2.5-1 5.5-1 8 0v13c-2.5-1-5.5-1-8 0v-13Z"/><path d="M12 5.5c2.5-1 5.5-1 8 0v13c-2.5-1-5.5-1-8 0"/>'),
+    filter: S('<path d="M3.5 5.5h17l-6.5 7.5v6l-4-2v-4L3.5 5.5Z"/>'),
+    user: S('<circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c0-3.4 2.9-6.1 6.5-6.1s6.5 2.7 6.5 6.1"/>')
+  });
+
+  const PAGE_ICON = {
+    dashboard: 'dashboard', students: 'students', student: 'students', groups: 'groups',
+    attendance: 'attendance', grades: 'reports', 'my-grades': 'trend', finance: 'finance',
+    wallet: 'wallet', expenses: 'expenses', inventory: 'inventory', users: 'teacher',
+    messages: 'messages', audit: 'audit', reports: 'reports', settings: 'settings', parent: 'parent'
+  };
+
+  const HEAD_KEYS = [
+    ['المعلم', 'teacher'], ['طلاب', 'students'], ['الطلاب', 'students'], ['الطالب', 'students'],
+    ['المجموعات', 'groups'], ['المجموعة', 'groups'], ['الحضور', 'attendance'], ['الدرجات', 'reports'],
+    ['الفواتير', 'finance'], ['المتأخرات', 'finance'], ['التحصيل', 'finance'], ['المدفوعات', 'wallet'],
+    ['الإيصالات', 'wallet'], ['محافظ', 'wallet'], ['المصروفات', 'expenses'], ['المخزون', 'inventory'],
+    ['الجرد', 'inventory'], ['الأصناف', 'inventory'], ['المستخدمون', 'teacher'], ['الحسابات', 'teacher'],
+    ['رسائل', 'messages'], ['واتساب', 'messages'], ['القوالب', 'messages'], ['سجل', 'audit'],
+    ['التقارير', 'reports'], ['تقرير', 'reports'], ['الإعدادات', 'settings'], ['ولي الأمر', 'parent'],
+    ['الأبناء', 'parent'], ['أبنائي', 'parent'], ['بيانات', 'user'], ['المديونية', 'alert']
+  ];
+
+  const BTN_KEYS = [
+    ['حفظ', 'check'], ['تحديث', 'refresh'], ['إضافة', 'plus'], ['جديد', 'plus'], ['تسجيل', 'plus'],
+    ['تصدير', 'download'], ['استيراد', 'upload'], ['طباعة', 'print'], ['إصدار', 'finance'],
+    ['دفع', 'wallet'], ['إرسال', 'mail'], ['تعديل', 'edit'], ['حذف', 'trash'], ['بحث', 'search'],
+    ['تجديد', 'refresh'], ['رجوع', 'refresh'], ['كارت', 'reports'], ['لينك', 'mail']
+  ];
+
+  const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function iconFor(list, label) {
+    for (const [key, icon] of list) if (label.indexOf(key) >= 0) return icon;
+    return null;
+  }
+
+  function countUp(el) {
+    if (el.dataset.counted) return;
+    el.dataset.counted = '1';
+    if (reduced()) return;
+    const raw = el.textContent.trim();
+    const m = /^([^\d\-]*)(-?[\d,]+(?:\.\d+)?)([\s\S]*)$/.exec(raw);
+    if (!m) return;
+    const target = Number(m[2].replace(/,/g, ''));
+    if (!isFinite(target) || Math.abs(target) < 3) return;
+    const prefix = m[1], suffix = m[3];
+    const started = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - started) / 620);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = prefix + Math.round(target * eased).toLocaleString('en-US') + suffix;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function enhance() {
+    const main = document.getElementById('main');
+    if (!main) return;
+
+    const head = main.querySelector('.page-head');
+    if (head && !head.querySelector('.ph-icon')) {
+      const h1 = head.querySelector('h1');
+      const icon = PAGE_ICON[state.page] || 'dashboard';
+      if (h1) h1.insertAdjacentHTML('afterbegin', '<span class="ph-icon">' + ico(icon) + '</span>');
+    }
+
+    main.querySelectorAll('.panel h2, .panel-head h2').forEach((h2) => {
+      if (h2.dataset.ic) return;
+      h2.dataset.ic = '1';
+      const icon = iconFor(HEAD_KEYS, h2.textContent);
+      if (icon) h2.insertAdjacentHTML('afterbegin', '<span class="h2-ico">' + ico(icon) + '</span>');
+    });
+
+    main.querySelectorAll('.empty').forEach((el) => {
+      if (el.dataset.ic || el.children.length) return;
+      el.dataset.ic = '1';
+      el.insertAdjacentHTML('afterbegin', '<span class="empty-ico">' + ico('inbox') + '</span>');
+    });
+
+    main.querySelectorAll('.btn, .link-btn').forEach((b) => {
+      if (b.dataset.ic || b.querySelector('svg')) return;
+      const label = (b.textContent || '').trim();
+      if (!label || label.length > 26) return;
+      const icon = iconFor(BTN_KEYS, label);
+      if (!icon) return;
+      b.dataset.ic = '1';
+      b.insertAdjacentHTML('afterbegin', ico(icon));
+      b.classList.add('has-ico');
+    });
+
+    main.querySelectorAll('.stat-value').forEach(countUp);
+
+    main.classList.remove('enter');
+    void main.offsetWidth;
+    main.classList.add('enter');
+  }
+
+  const _renderPage = renderPage;
+  renderPage = async function () {
+    await _renderPage();
+    try { enhance(); } catch (e) { /* polish must never break a screen */ }
+  };
+})();
+

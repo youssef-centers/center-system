@@ -2,6 +2,7 @@
 // each centre's data stored separately in Postgres.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import engineCjs from './core/engine.cjs';
@@ -863,13 +864,42 @@ label{display:block;font-size:13px;margin-top:8px}</style>
 /* ------------------------------------------------------------------ static */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8' };
 
+// Text assets are gzipped once and kept in memory: the app is a big CSS/JS pair
+// and Egyptian mobile data is the constraint.
+const gzipCache = new Map();
+function compressed(file, data) {
+  const hit = gzipCache.get(file);
+  if (hit && hit.size === data.length) return hit.buf;
+  const buf = gzipSync(data, { level: 9 });
+  gzipCache.set(file, { size: data.length, buf });
+  return buf;
+}
+
 async function serveStatic(req, res, url) {
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = path.join(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end(); }
   try {
     const data = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    const ext = path.extname(file);
+    const type = TYPES[ext] || 'application/octet-stream';
+    const compressible = /\.(html|css|js|json|svg|webmanifest)$/.test(ext);
+    const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+    const immutable = /\.(css|js|woff2)$/.test(ext);
+    const headers = {
+      'Content-Type': type,
+      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+      Vary: 'Accept-Encoding',
+    };
+    if (compressible && acceptsGzip) {
+      const buf = compressed(file, data);
+      headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = buf.length;
+      res.writeHead(200, headers);
+      return res.end(buf);
+    }
+    headers['Content-Length'] = data.length;
+    res.writeHead(200, headers);
     return res.end(data);
   } catch (e) {
     // single-page app: unknown paths fall back to the app shell
@@ -911,7 +941,7 @@ async function serveReport(req, res, url) {
     'X-Robots-Tag': 'noindex, nofollow',
     'Referrer-Policy': 'no-referrer',
   });
-  res.end(renderReportPage(model));
+  res.end(renderReportPage(model, { design: url.searchParams.get('design') || 'classic' }));
 }
 
 /* ------------------------------------------------- per-centre app manifest */
