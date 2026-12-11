@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'session-blocks-2026-12-11';
+const BUILD = 'blocks-renewals-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -555,22 +555,35 @@ async function handleApi(req, res, url) {
       const start = String(en.start_date || today).slice(0, 10);
       let next = null;
       let remaining = null;
+      let bought = null;
       if ((en.billing_cycle || 'monthly') === 'monthly') {
         let n = 1;
         next = addMonths(start, n);
         while (next <= today && n < 240) { n += 1; next = addMonths(start, n); }
       } else {
-        const attended = (doc.attendanceRows || []).filter((a) => a.student_id === st.id && a.group_name === g.name && String(a.session_date) >= start && a.status).length;
-        remaining = 8 - (attended % 8);
-        if (remaining === 0) remaining = 8;
+        // A package of sessions: it needs renewing when its block is used up, not
+        // on a rolling count of eight.
+        bought = Number(en.sessions_bought || 0);
+        const from = String(en.block_started_at || start).slice(0, 10);
+        const fromTs = en.block_started_ts || null;
+        const seen = {};
+        (doc.attendanceRows || []).forEach((a) => {
+          if (a.student_id !== st.id || a.group_name !== g.name || !a.status) return;
+          const d = String(a.session_date).slice(0, 10);
+          if (d < from) return;
+          if (fromTs && a.created_at && String(a.created_at) < fromTs) return;
+          seen[d] = 1;
+        });
+        remaining = Math.max(0, bought - Object.keys(seen).length);
       }
       const daysLeft = next ? diff(today, next) : null;
-      const due = next ? daysLeft <= days : remaining <= 2;
+      const due = next ? daysLeft <= days : remaining === 0;
       rows.push({
         student_id: st.id, code: st.code, name: st.name,
         guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
         group_id: g.id, group_name: g.name, cycle: en.billing_cycle || 'monthly',
-        next_date: next, days_left: daysLeft, remaining_sessions: remaining, due,
+        next_date: next, days_left: daysLeft, remaining_sessions: remaining,
+        sessions_bought: bought, due,
       });
     });
     const dueRows = rows.filter((r) => r.due).sort((a, b) => {

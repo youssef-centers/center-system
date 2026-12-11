@@ -2439,8 +2439,10 @@ boot();
   function rowHtml(r) {
     const when = r.next_date
       ? (r.days_left === 0 ? 'بينتهي النهاردة' : r.days_left === 1 ? 'بينتهي بكرة' : 'بينتهي بعد ' + r.days_left + ' يوم')
-      : 'فاضل ' + r.remaining_sessions + ' حصة من 8';
-    const tone = r.days_left === 0 || r.remaining_sessions === 1 ? 'ren-now' : 'ren-soon';
+      : (r.remaining_sessions === 0
+        ? 'خلصت — محتاج تجديد'
+        : 'فاضل ' + r.remaining_sessions + (r.sessions_bought ? ' من ' + r.sessions_bought : '') + ' حصة');
+    const tone = r.days_left === 0 || r.remaining_sessions === 0 ? 'ren-now' : 'ren-soon';
     return '<div class="ren-row">' +
       '<div class="ren-who"><strong>' + esc(r.name) + '</strong><span class="small muted" dir="ltr">' + esc(r.code) + '</span></div>' +
       '<div class="ren-group small muted">' + esc(r.group_name) + '</div>' +
