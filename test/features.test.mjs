@@ -186,6 +186,28 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- today's sessions on the home screen ---- */
+  const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const todayName = AR_DAYS[new Date().getDay()];
+  const todayGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة النهاردة', teacher_id: teacher.data.id, weekdays: [todayName], starts_at: '14:00', ends_at: '16:00', default_fee: 400, center_percent: 25 } });
+  check('group on today weekday created', todayGroup.status === 200, todayGroup);
+  await A('/api/groups/' + encodeURIComponent(todayGroup.data.id) + '/students', { method: 'POST', body: { student_ids: [sid] } });
+  const today = await A('/api/today-sessions');
+  check('today list answers', today.status === 200 && Array.isArray(today.data.sessions), today.data);
+  const mineToday = (today.data.sessions || []).find((x) => x.name === 'مجموعة النهاردة');
+  check('the new group shows in today list', !!mineToday, today.data.sessions);
+  check('a fresh session reads as not recorded', mineToday && mineToday.state === 'open', mineToday);
+  check('the session carries a code, a number and a duration', mineToday && mineToday.code && mineToday.number === 1 && mineToday.duration === 120, mineToday);
+  check('the open count includes it', today.data.open >= 1, today.data.open);
+
+  const mark = await A('/api/attendance/' + encodeURIComponent(todayGroup.data.id), { method: 'POST', body: { session_date: today.data.date, records: [{ student_id: sid, status: 'present' }] } });
+  check('attendance saved for today', mark.status === 200, mark);
+  const afterMark = await A('/api/today-sessions');
+  const closedOne = (afterMark.data.sessions || []).find((x) => x.id === todayGroup.data.id);
+  check('once recorded the session reads as closed', closedOne && closedOne.state === 'closed', closedOne);
+  check('the recorded counts reach the row', closedOne && closedOne.recorded >= 1 && closedOne.present >= 1, closedOne);
+  check('the open count drops', afterMark.data.open < today.data.open, [today.data.open, afterMark.data.open]);
+
   /* ---- adding students straight into a group ---- */
   const clashGroup = await A('/api/groups', { method: 'POST', body: { name: 'كيمياء السبت المتقدم', teacher_id: teacher.data.id, weekdays: ['السبت'], starts_at: '11:00', ends_at: '13:00', default_fee: 450, center_percent: 25 } });
   check('second group at an overlapping time', clashGroup.status === 200, clashGroup);

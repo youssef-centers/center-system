@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'group-add-5-2026-12-11';
+const BUILD = 'today-sessions-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -484,6 +484,64 @@ async function handleApi(req, res, url) {
       await store.saveCenter(center.id, doc);
       return sendJson(res, 200, maskSettings(next));
     }
+  }
+
+  /* ---- today's sessions: who has attendance recorded and who does not ---- */
+  if (p === '/api/today-sessions' && method === 'GET') {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض حصص اليوم.' });
+    const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const parts = String(today).split('-');
+    const dow = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))).getUTCDay();
+    const dayName = AR_DAYS[dow];
+    const mine = (g) => user.role !== 'teacher' || g.teacher_id === user.id;
+    const nameOf = (id) => {
+      const u = (doc.users || []).find((x) => x.id === id) || (doc.teachers || []).find((x) => x.id === id);
+      return u ? u.name : '';
+    };
+    const mins = (t) => {
+      const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+      return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+    };
+    const sessions = (doc.groups || [])
+      .filter((g) => g.active !== 0 && mine(g))
+      .filter((g) => (Array.isArray(g.weekdays) && g.weekdays.length ? g.weekdays : (g.weekday ? [g.weekday] : [])).includes(dayName))
+      .map((g, i) => {
+        const enrolled = (doc.enrollments || []).filter((e) => e.group_id === g.id && e.status !== 'dropped');
+        const rows = ((doc.sessions || {})[g.id] || {})[today] || [];
+        const recorded = rows.filter((r) => r.status).length;
+        const legacy = (doc.attendanceRows || []).some((a) => a.group_name === g.name && a.session_date === today);
+        const total = Math.max(rows.length, enrolled.length);
+        const state = total === 0 ? 'empty' : legacy || recorded >= total ? 'closed' : recorded > 0 ? 'partial' : 'open';
+        const doneDates = Object.keys((doc.sessions || {})[g.id] || {}).filter((d) => d <= today && (((doc.sessions || {})[g.id] || {})[d] || []).some((r) => r.status));
+        const seq = doneDates.includes(today) ? doneDates.length : doneDates.length + 1;
+        const start = mins(g.starts_at);
+        const end = mins(g.ends_at);
+        return {
+          id: g.id,
+          code: String(g.id).replace(/^grp-/, '').slice(-4).toUpperCase() + '-' + seq,
+          number: seq,
+          name: g.name,
+          teacher: nameOf(g.teacher_id),
+          starts_at: g.starts_at || '',
+          ends_at: g.ends_at || '',
+          duration: start != null && end != null && end > start ? end - start : null,
+          students: total,
+          recorded: recorded,
+          absent: rows.filter((r) => r.status === 'absent').length,
+          present: rows.filter((r) => r.status === 'present').length,
+          state: state,
+          open_index: i,
+        };
+      })
+      .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)));
+    return sendJson(res, 200, {
+      date: today,
+      day: dayName,
+      sessions: sessions,
+      open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
+      closed: sessions.filter((s) => s.state === 'closed').length,
+    });
   }
 
   /* ---- adding students straight into a group ---- */
