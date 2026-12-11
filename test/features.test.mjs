@@ -325,6 +325,23 @@ try {
   const afterPresent = await A('/api/today-board');
   check('attending again clears the streak', !(afterPresent.data.streaks || []).some((r) => r.student_id === streakStudent.data.id), afterPresent.data.streaks);
 
+  /* ---- booking a make-up session ---- */
+  const mkList = await A('/api/makeups');
+  check('the make-ups screen answers with owed and booked lists', mkList.status === 200 && Array.isArray(mkList.data.owed) && Array.isArray(mkList.data.booked), mkList.data && mkList.data.owed && mkList.data.owed.length);
+  const mkOwed = (mkList.data.owed || []).find((r) => r.student_id === boardStudent.data.id);
+  check('the unpaid absence is owed as a make-up', !!mkOwed && mkOwed.absences >= 1, mkOwed);
+  const mkBook = await A('/api/makeups', { method: 'POST', body: { student_id: boardStudent.data.id, group_id: boardGroup.data.id, type: 'makeup', date: todayIso, time: '18:30', duration_min: 60, absence_date: todayIso } });
+  check('a make-up session can be booked with a time', mkBook.status === 200 && mkBook.data.time === '18:30' && mkBook.data.type === 'makeup', mkBook.data);
+  const mkAfter = await A('/api/makeups');
+  check('the booking shows on the booked list', (mkAfter.data.booked || []).some((m) => m.id === mkBook.data.id && m.student_name === 'طالب اللوحة'), mkAfter.data.booked);
+  check('booking it clears it from what is owed', !(mkAfter.data.owed || []).some((r) => r.student_id === boardStudent.data.id), mkAfter.data.owed);
+  const mkOne = await A('/api/makeups', { method: 'POST', body: { student_id: boardStudent.data.id, group_id: boardGroup.data.id, type: 'one_to_one', date: todayIso, time: '20:00', duration_min: 45 } });
+  check('a one-to-one session can be booked too', mkOne.status === 200 && mkOne.data.type === 'one_to_one' && mkOne.data.duration_min === 45, mkOne.data);
+  const mkBad = await A('/api/makeups', { method: 'POST', body: { student_id: boardStudent.data.id, group_id: boardGroup.data.id, date: '', time: '' } });
+  check('a booking without a date or time is refused', mkBad.status === 400, mkBad.data);
+  const mkDone = await A('/api/makeups/' + mkBook.data.id, { method: 'PUT', body: { status: 'done' } });
+  check('a booked session can be marked done', mkDone.status === 200 && mkDone.data.status === 'done', mkDone.data);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);
