@@ -171,3 +171,18 @@ html[data-scale="1.1"] .app-shell{zoom:1.08}
 .ren-when.ren-now{color:#a32020}
 .ren-actions{text-align:left;font-variant-numeric:tabular-nums}
 @media (max-width:760px){.ren-row{grid-template-columns:1fr auto}.ren-group{display:none}.ren-actions{display:none}}
+
+/* month against month */
+.cmp-panel{margin-bottom:14px}
+.cmp-head,.cmp-row{display:grid;grid-template-columns:minmax(110px,1.2fr) 1fr 1fr 110px;gap:10px;align-items:center}
+.cmp-head{padding:0 4px 6px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.cmp-row{padding:9px 4px;border-bottom:1px solid #edf1f6}
+.cmp-row:last-child{border-bottom:0}
+.cmp-label{font-size:13px;font-weight:600}
+.cmp-now{font-size:14px;font-weight:800;font-variant-numeric:tabular-nums}
+.cmp-before{font-variant-numeric:tabular-nums}
+.cmp-delta{font-size:12px;font-weight:700;text-align:left}
+.cmp-good{color:#1b6b3a}
+.cmp-bad{color:#a32020}
+.cmp-flat{color:#5a6b80;font-weight:600}
+@media (max-width:760px){.cmp-head,.cmp-row{grid-template-columns:1fr 1fr 1fr 70px;font-size:12px}}

@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'statement-2026-12-11';
+const BUILD = 'compare-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -485,6 +485,54 @@ async function handleApi(req, res, url) {
       await store.saveCenter(center.id, doc);
       return sendJson(res, 200, maskSettings(next));
     }
+  }
+
+  /* ---- this month against last month ---- */
+  if (p === '/api/compare' && method === 'GET') {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية هذه المقارنة.' });
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const monthOf = (iso) => String(iso || '').slice(0, 7);
+    const thisMonth = monthOf(today);
+    const prevOf = (m) => {
+      const p2 = m.split('-').map(Number);
+      const d = new Date(Date.UTC(p2[0], p2[1] - 2, 1));
+      return d.toISOString().slice(0, 7);
+    };
+    const lastMonth = prevOf(thisMonth);
+    const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    const label = (m) => (AR_MONTHS[Number(m.split('-')[1]) - 1] || m) + ' ' + m.split('-')[0];
+
+    const sum = (rows, key, month) => rows.filter((r) => monthOf(r[key]) === month).reduce((a, r) => a + Number(r.amount || 0), 0);
+    const payments = (doc.payments || []).filter((x) => !x.voided_at);
+    const expenses = doc.expenses || [];
+    const att = doc.attendanceRows || [];
+    const attendanceFor = (month) => {
+      const rows = att.filter((a) => monthOf(a.session_date) === month && a.status);
+      const present = rows.filter((a) => a.status === 'present' || a.status === 'late').length;
+      return { total: rows.length, present, pct: rows.length ? Math.round((present / rows.length) * 100) : null, absent: rows.filter((a) => a.status === 'absent').length };
+    };
+    const newStudents = (month) => (doc.students || []).filter((st) => monthOf(st.created_at) === month).length;
+
+    const build = (month) => {
+      const revenue = sum(payments, 'paid_at', month);
+      const spent = sum(expenses, 'expense_date', month);
+      return { month, label: label(month), revenue, expenses: spent, net: revenue - spent, attendance: attendanceFor(month), new_students: newStudents(month) };
+    };
+    const now = build(thisMonth);
+    const before = build(lastMonth);
+    const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
+    const rows = [
+      { key: 'revenue', label: 'التحصيل', now: now.revenue, before: before.revenue, money: true },
+      { key: 'expenses', label: 'المصروفات', now: now.expenses, before: before.expenses, money: true },
+      { key: 'net', label: 'الصافي', now: now.net, before: before.net, money: true },
+      { key: 'attendance', label: 'نسبة الحضور', now: now.attendance.pct, before: before.attendance.pct, money: false, unit: '%' },
+      { key: 'absences', label: 'حالات الغياب', now: now.attendance.absent, before: before.attendance.absent, money: false },
+      { key: 'new_students', label: 'طلاب جداد', now: now.new_students, before: before.new_students, money: false },
+    ].map((r) => Object.assign(r, {
+      change: r.now == null || r.before == null ? null : r.now - r.before,
+      pct: r.now == null || r.before == null ? null : pct(r.now, r.before),
+    }));
+    return sendJson(res, 200, { this_month: now, last_month: before, rows });
   }
 
   /* ---- subscriptions that run out within the next week ---- */

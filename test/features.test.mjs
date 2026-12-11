@@ -186,6 +186,20 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- month against month ---- */
+  const cmp = await A('/api/compare');
+  check('compare answers with both months', cmp.status === 200 && !!cmp.data.this_month && !!cmp.data.last_month, cmp.data && cmp.data.this_month);
+  check('compare carries the six rows', cmp.status === 200 && cmp.data.rows.length === 6, cmp.data && cmp.data.rows && cmp.data.rows.length);
+  const revRow = (cmp.data.rows || []).find((r) => r.key === 'revenue');
+  check('this month collection matches the payments recorded', revRow && revRow.now === cmp.data.this_month.revenue, revRow);
+  const expRow = (cmp.data.rows || []).find((r) => r.key === 'expenses');
+  const cmpExp = await A('/api/finance/expenses', { method: 'POST', body: { title: 'كهرباء', category: 'عام', amount: 100, method: 'cash' } });
+  check('an expense can be recorded for the comparison', cmpExp.status === 200, cmpExp.data);
+  const cmp2 = await A('/api/compare');
+  const exp2 = (cmp2.data.rows || []).find((r) => r.key === 'expenses');
+  check('the new expense moves this month up by exactly 100', exp2 && exp2.now === expRow.now + 100, [expRow && expRow.now, exp2 && exp2.now]);
+  check('the change percentage is computed', exp2 && (exp2.pct !== null || expRow.before === 0), exp2);
+
   /* ---- parent account statement ---- */
   const stLink = await A('/api/report-link', { method: 'POST', body: { student_id: sid } });
   check('the report link also hands back a statement link', stLink.status === 200 && !!stLink.data.statementUrl && stLink.data.statementUrl.indexOf('/s/') > -1, stLink.data);
