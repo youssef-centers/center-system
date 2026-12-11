@@ -1,0 +1,43 @@
+name: nightly-backup
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: install pg client
+        run: npm install pg@8 --no-audit --no-fund
+      - name: dump and encrypt
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node nightly.mjs encrypt "$BACKUP_PASSPHRASE"
+      - name: prove the file opens
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node nightly.mjs verify "$BACKUP_PASSPHRASE"
+      - name: keep the last 14
+        run: node nightly.mjs prune
+      - name: commit
+        run: |
+          git config user.name "center-system backup"
+          git config user.email "backup@users.noreply.github.com"
+          git add backups
+          if git diff --cached --quiet; then
+            echo "nothing new to store"
+          else
+            git commit -m "backup $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push
+          fi
