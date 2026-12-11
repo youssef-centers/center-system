@@ -186,3 +186,8 @@ html[data-scale="1.1"] .app-shell{zoom:1.08}
 .cmp-bad{color:#a32020}
 .cmp-flat{color:#5a6b80;font-weight:600}
 @media (max-width:760px){.cmp-head,.cmp-row{grid-template-columns:1fr 1fr 1fr 70px;font-size:12px}}
+
+/* the quick discount control on the invoice form */
+.inv-disc-row{display:grid;grid-template-columns:minmax(0,1fr) 110px 92px auto;gap:6px;align-items:center}
+.inv-disc-row input,.inv-disc-row select{min-width:0;width:100%}
+@media(max-width:520px){.inv-disc-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.inv-disc-row .inv-d-label{grid-column:1/3}}
