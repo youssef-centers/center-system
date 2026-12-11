@@ -186,6 +186,34 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- new-student follow-up ---- */
+  const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
+  check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);
+  check('a lead with no phone is refused', (await A('/api/leads', { method: 'POST', body: { name: 'بدون رقم' } })).status === 400);
+  const leadId = leadAdd.data.lead.id;
+
+  const leadsNow = await A('/api/leads');
+  check('the lead list answers with counts', leadsNow.status === 200 && leadsNow.data.counts.new >= 1, leadsNow.data && leadsNow.data.counts);
+  const mine = (leadsNow.data.leads || []).find((l) => l.id === leadId);
+  check('a past follow-up date reads as overdue', mine && mine.overdue === true, mine);
+  check('overdue leads are counted', leadsNow.data.overdue >= 1, leadsNow.data.overdue);
+
+  const moved = await A('/api/leads/' + leadId, { method: 'POST', body: { status: 'trial', next_follow_up: '2099-01-01' } });
+  check('a lead moves to trial and the date can be changed', moved.status === 200 && moved.data.lead.status === 'trial' && moved.data.lead.overdue === false, moved.data);
+  check('the change is written into the lead history', (moved.data.lead.history || []).some((h) => h.text.indexOf('حضر تجريبي') > -1), moved.data.lead.history);
+
+  const converted = await A('/api/leads/' + leadId + '/convert', { method: 'POST', body: {} });
+  check('a lead converts into a real student file', converted.status === 200 && converted.data.student.code, converted.data);
+  const studentsAfterLead = await A('/api/students');
+  const asStudent = (studentsAfterLead.data || []).find((x) => x.id === converted.data.student.id);
+  check('the new student carries the lead phone as guardian phone', asStudent && asStudent.guardian_phone === '01001112223', asStudent);
+  check('converting twice is refused', (await A('/api/leads/' + leadId + '/convert', { method: 'POST', body: {} })).status === 400);
+
+  const gone = await A('/api/leads/' + leadId, { method: 'DELETE' });
+  const afterDelete = await A('/api/leads');
+  check('a lead can be removed', gone.status === 200 && !(afterDelete.data.leads || []).some((l) => l.id === leadId), afterDelete.data.leads);
+  check('the converted student stays after the lead is deleted', (await A('/api/students')).data.some((x) => x.id === converted.data.student.id));
+
   /* ---- today's sessions on the home screen ---- */
   const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const todayName = AR_DAYS[new Date().getDay()];
@@ -294,7 +322,7 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 6, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 7, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
   check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 3, invoicesAfter.data && invoicesAfter.data.length);
 
