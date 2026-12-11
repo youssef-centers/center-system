@@ -392,27 +392,22 @@ try {
   const tvBadFeed = await A('/api/tv/nope-not-real');
   check('a wrong TV feed is refused', tvBadFeed.status === 404, tvBadFeed.data);
 
-  /* ---- automatic sibling discount ---- */
-  const sibOff = await A('/api/settings/siblings');
-  check('the sibling discount starts off', sibOff.status === 200 && sibOff.data.sibling_discount === 0, sibOff.data);
-  const sibSet = await A('/api/settings/siblings', { method: 'PUT', body: { sibling_discount: 10 } });
-  check('the owner can set a sibling discount', sibSet.status === 200 && sibSet.data.sibling_discount === 10, sibSet.data);
-  const sibBad = await A('/api/settings/siblings', { method: 'PUT', body: { sibling_discount: 150 } });
-  check('a discount over 100% is refused', sibBad.status === 400, sibBad.data);
+  /* ---- discounts are typed by hand, never applied automatically ---- */
   const sibGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة الأخوات', teacher_id: teacher.data.id, weekdays: ['الثلاثاء'], starts_at: '12:00', ends_at: '14:00', default_fee: 400, center_percent: 25 } });
   const sibA = await A('/api/students', { method: 'POST', body: { name: 'أخ كبير', guardian_name: 'ولي الأخوات', guardian_phone: '01111122222', groups: [{ group_id: sibGroup.data.id, fee: 400 }] } });
   const sibB = await A('/api/students', { method: 'POST', body: { name: 'أخ صغير', guardian_name: 'ولي الأخوات', guardian_phone: '01111122222', groups: [{ group_id: sibGroup.data.id, fee: 400 }] } });
-  const sibInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibB.data.id, group_id: sibGroup.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
-  check('a sibling invoice is issued', sibInv.status === 200, sibInv.data);
-  const sibInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === sibInv.data.id);
-  const sibLine = (sibInvoice.items || []).find((it) => String(it.label).indexOf('خصم أخوات') > -1);
-  check('the sibling discount lands on the invoice by itself', !!sibLine && sibLine.amount === -40, sibInvoice.items);
-  check('the total drops by the discount', sibInvoice.amount === 360, sibInvoice.amount);
-  const soloStudent = await A('/api/students', { method: 'POST', body: { name: 'طالب لوحده', guardian_name: 'ولي لوحده', guardian_phone: '01199988877', groups: [{ group_id: sibGroup.data.id, fee: 400 }] } });
-  const soloInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: soloStudent.data.id, group_id: sibGroup.data.id, period_label: 'فبراير 2027', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
-  const soloInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === soloInv.data.id);
-  check('a student with no sibling pays full', soloInvoice.amount === 400 && !(soloInvoice.items || []).some((it) => String(it.label).indexOf('خصم أخوات') > -1), soloInvoice.amount);
-  await A('/api/settings/siblings', { method: 'PUT', body: { sibling_discount: 0 } });
+  const autoInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibB.data.id, group_id: sibGroup.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
+  const autoInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === autoInv.data.id);
+  check('a sibling pays full unless the centre types a discount', autoInvoice.amount === 400 && !(autoInvoice.items || []).some((it) => it.kind === 'discount'), autoInvoice && autoInvoice.amount);
+  const typedInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibB.data.id, group_id: sibGroup.data.id, period_label: 'يناير 2027',
+    items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }, { kind: 'discount', label: 'خصم أخوات', amount: 40 }] } });
+  check('a discount typed on the invoice is accepted', typedInv.status === 200 && typedInv.data.amount === 360, typedInv.data);
+  const typedInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === typedInv.data.id);
+  const typedLine = (typedInvoice.items || []).find((it) => it.kind === 'discount');
+  check('the typed discount keeps its own label as its own line', !!typedLine && typedLine.label === 'خصم أخوات' && typedLine.amount === -40, typedInvoice && typedInvoice.items);
+  const noSib = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibA.data.id, group_id: sibGroup.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
+  const noSibInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === noSib.data.id);
+  check('no discount line appears on its own', noSibInvoice.amount === 400, noSibInvoice && noSibInvoice.amount);
 
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
@@ -550,9 +545,9 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 15, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 14, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
-  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 6, invoicesAfter.data && invoicesAfter.data.length);
+  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 7, invoicesAfter.data && invoicesAfter.data.length);
 
   const rename = await adminGet('/admin/rename', {
     method: 'POST',

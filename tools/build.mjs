@@ -327,9 +327,6 @@ work = work.replace('</body>', '<script>\n' + TODAY_PANEL + '\n</script>\n</body
 const LEADS_PAGE = fs.readFileSync('/downloads/center-system/tools/leads-page.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + LEADS_PAGE + '\n</script>\n</body>');
 
-const SIBLING_PANEL = fs.readFileSync('/downloads/center-system/tools/sibling-panel.js', 'utf8');
-work = work.replace('</body>', '<script>\n' + SIBLING_PANEL + '\n</script>\n</body>');
-
 const TV_PANEL = fs.readFileSync('/downloads/center-system/tools/tv-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + TV_PANEL + '\n</script>\n</body>');
 

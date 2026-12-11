@@ -899,19 +899,6 @@ function createEngine(DB, sessionId, hooks) {
         const kind = ['subscription', 'discount', 'other'].indexOf(it.kind) >= 0 ? it.kind : 'other';
         items.push({ kind: kind, label: label, amount: kind === 'discount' ? -amt : amt });
       });
-      // Siblings: the second child and beyond get the centre's sibling discount,
-      // applied here so no one has to remember it at the counter.
-      const sibPct = Number((DB.settings && DB.settings.sibling_discount) || 0);
-      if (sibPct > 0) {
-        const digits = (v) => String(v || '').replace(/\D/g, '');
-        const phone = digits(st.guardian_phone);
-        const sibs = phone ? DB.students.filter((x) => x.id !== st.id && digits(x.guardian_phone) === phone && x.status !== 'archived') : [];
-        if (sibs.length) {
-          const gross = items.reduce((a, it) => a + it.amount, 0);
-          const cut = Math.round(gross * sibPct) / 100;
-          if (cut > 0) items.push({ kind: 'discount', label: 'خصم أخوات ' + sibPct + '%', amount: -cut });
-        }
-      }
       const open = DB.invoices.filter((i) => i.student_id === st.id).filter((i) => invoiceView(i).balance > 0);
       const arrears = body.carry_arrears ? open.reduce((a, i) => a + invoiceView(i).balance, 0) : 0;
       if (arrears > 0) items.push({ kind: 'arrears', label: 'متأخرات سابقة', amount: arrears });
