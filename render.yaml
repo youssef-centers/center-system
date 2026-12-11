@@ -16,6 +16,7 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
+    autoDeploy: true
     healthCheckPath: /healthz
     envVars:
       - key: DATABASE_URL
