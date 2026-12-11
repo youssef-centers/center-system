@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'today-board-2026-12-12';
+const BUILD = 'teacher-perf-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,6 +768,49 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
+  }
+
+  /* ---- how each teacher's groups are actually doing ---- */
+  if (p === '/api/teachers/performance' && method === 'GET') {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض أداء المعلمين.' });
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const days = Math.max(7, Math.min(180, Number(url.searchParams.get('days') || 30)));
+    const since = new Date(new Date(today + 'T00:00:00Z').getTime() - days * 86400000).toISOString().slice(0, 10);
+    const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+    const teachers = (doc.teachers || []).filter((t) => t && t.active !== 0);
+    const rows = teachers.map((t) => {
+      const groups = (doc.groups || []).filter((g) => g.teacher_id === t.id && g.active !== 0);
+      const gids = groups.map((g) => g.id);
+      const gnames = groups.map((g) => g.name);
+      const students = (doc.enrollments || []).filter((e) => gids.includes(e.group_id) && e.status !== 'dropped');
+      const att = (doc.attendanceRows || []).filter((a) => gnames.includes(a.group_name) && a.status && String(a.session_date).slice(0, 10) >= since);
+      const attended = att.filter((a) => a.status === 'present' || a.status === 'late').length;
+      const marks = (doc.grades || []).filter((g) => gids.includes(g.group_id));
+      const gotMarks = marks.reduce((a, g) => a + Number(g.score || 0), 0);
+      const maxMarks = marks.reduce((a, g) => a + Number(g.max_score || 0), 0);
+      const invoices = (doc.invoices || []).filter((i) => !i.voided_at && (gnames.includes(i.group_name)
+        || gids.includes((((doc.enrollments || []).find((e) => e.enrollment_id === i.enrollment_id) || {}).group_id))));
+      const paidByInvoice = {};
+      (doc.payments || []).forEach((pay) => {
+        if (pay.voided_at || !pay.invoice_id) return;
+        paidByInvoice[pay.invoice_id] = (paidByInvoice[pay.invoice_id] || 0) + Number(pay.amount || 0);
+      });
+      const billed = invoices.reduce((a, i) => a + Number(i.amount || 0), 0);
+      const paid = invoices.reduce((a, i) => a + Number(i.paid != null ? i.paid : (paidByInvoice[i.id] || 0)), 0);
+      return {
+        teacher_id: t.id, name: t.name || '', subject: t.subject || '',
+        groups: groups.length, students: students.length,
+        attendance_pct: pct(attended, att.length), attendance_sessions: att.length,
+        marks_pct: maxMarks ? Math.round((gotMarks * 1000) / maxMarks) / 10 : null, marks_count: marks.length,
+        billed, paid, collection_pct: pct(paid, billed), unpaid: Math.max(0, billed - paid),
+        center_percent: t.center_percent == null ? null : Number(t.center_percent),
+      };
+    }).filter((r) => r.groups > 0 || r.students > 0 || r.marks_count > 0 || r.billed > 0)
+      .sort((a, b) => (b.students - a.students) || String(a.name).localeCompare(String(b.name), 'ar'));
+    if (user.role === 'teacher') {
+      return sendJson(res, 200, { days, since, teachers: rows.filter((r) => r.teacher_id === user.id) });
+    }
+    return sendJson(res, 200, { days, since, teachers: rows });
   }
 
   /* ---- the secretary's board: what needs a hand today ---- */
