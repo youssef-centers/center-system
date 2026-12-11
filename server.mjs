@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'settings-look-fix-2026-12-11';
+const BUILD = 'group-add-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -486,6 +486,118 @@ async function handleApi(req, res, url) {
     }
   }
 
+  /* ---- adding students straight into a group ---- */
+  const gidMatch = /^\/api\/groups\/([^/]+)\/students(\/remove)?$/.exec(p);
+  if ((gidMatch || /^\/api\/groups\/[^/]+\/candidates$/.test(p)) && (user.role === 'owner' || user.role === 'secretary')) {
+    const gid = (gidMatch ? gidMatch[1] : p.split('/')[3]);
+    const group = (doc.groups || []).find((g) => g.id === gid);
+    if (!group) return sendJson(res, 404, { error: 'المجموعة غير موجودة.' });
+
+    const daysOf = (g) => (Array.isArray(g.weekdays) && g.weekdays.length ? g.weekdays : (g.weekday ? [g.weekday] : []));
+    const overlaps = (a, b) => {
+      const share = daysOf(a).filter((d) => daysOf(b).includes(d));
+      if (!share.length) return false;
+      return String(a.starts_at || '') < String(b.ends_at || '') && String(b.starts_at || '') < String(a.ends_at || '');
+    };
+    const groupsOf = (sid) => (doc.enrollments || []).filter((e) => e.student_id === sid)
+      .map((e) => (doc.groups || []).find((g) => g.id === e.group_id)).filter(Boolean);
+
+    if (p.endsWith('/candidates') && method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+      const digits = q.replace(/\D/g, '');
+      const list = (doc.students || []).filter((s) => {
+        if (!q) return true;
+        const hay = `${s.name || ''} ${s.code || ''}`.toLowerCase();
+        return hay.includes(q) || (digits.length >= 3 && String(s.guardian_phone || '').replace(/\D/g, '').includes(digits));
+      }).slice(0, 25).map((s) => {
+        const mine = groupsOf(s.id);
+        const clash = mine.find((g) => g.id !== group.id && overlaps(g, group));
+        return {
+          id: s.id, code: s.code, name: s.name, guardian_phone: s.guardian_phone || '',
+          in_group: mine.some((g) => g.id === group.id),
+          groups: mine.filter((g) => g.id !== group.id).map((g) => g.name),
+          clash: clash ? clash.name : null,
+        };
+      });
+      return sendJson(res, 200, { group: { id: group.id, name: group.name, fee: Number(group.default_fee || 0) }, students: list });
+    }
+
+    if (gidMatch && gidMatch[2] === '/remove' && method === 'POST') {
+      const ids = Array.isArray(body.student_ids) ? body.student_ids : [];
+      const removed = [];
+      for (const sid of ids) {
+        const before = (doc.enrollments || []).length;
+        doc.enrollments = (doc.enrollments || []).filter((e) => !(e.student_id === sid && e.group_id === group.id));
+        if (doc.enrollments.length < before) {
+          const st = (doc.students || []).find((s) => s.id === sid) || {};
+          removed.push({ id: sid, name: st.name || '', code: st.code || '' });
+        }
+      }
+      if (removed.length) {
+        doc.audit = doc.audit || [];
+        doc.audit.unshift({ actor_name: user.name, action: `إزالة ${removed.length} طالب من ${group.name}`, entity_type: 'group', entity_id: group.id, created_at: new Date().toISOString(), before_json: null, after_json: null });
+      }
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true, removed });
+    }
+
+    if (gidMatch && method === 'POST') {
+      const ids = Array.isArray(body.student_ids) ? body.student_ids : [];
+      if (!ids.length) return sendJson(res, 400, { error: 'مفيش طلاب مطلوب إضافتهم.' });
+      const added = [];
+      const skipped = [];
+      const warnings = [];
+      for (const sid of ids) {
+        const st = (doc.students || []).find((s) => s.id === sid);
+        if (!st) { skipped.push({ id: sid, name: '', code: '', reason: 'الطالب غير موجود' }); continue; }
+        const already = (doc.enrollments || []).some((e) => e.student_id === sid && e.group_id === group.id);
+        if (already) { skipped.push({ id: sid, name: st.name, code: st.code, reason: 'مشترك بالفعل في المجموعة' }); continue; }
+        const clash = groupsOf(sid).find((g) => g.id !== group.id && overlaps(g, group));
+        if (clash) warnings.push({ id: sid, name: st.name, code: st.code, reason: `في نفس الميعاد مع «${clash.name}»` });
+        doc.enrollments.push({
+          enrollment_id: newId('enr'), student_id: sid, group_id: group.id,
+          fee: Number(body.fee != null ? body.fee : (group.default_fee || 0)), discount: 0,
+          billing_cycle: group.billing_cycle || 'monthly', status: 'active', start_date: todayISO(),
+        });
+        added.push({ id: sid, name: st.name, code: st.code });
+      }
+      if (added.length) {
+        doc.audit = doc.audit || [];
+        doc.audit.unshift({ actor_name: user.name, action: `إضافة ${added.length} طالب إلى ${group.name}`, entity_type: 'group', entity_id: group.id, created_at: new Date().toISOString(), before_json: null, after_json: null });
+      }
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true, added, skipped, warnings });
+    }
+  }
+
+  /* ---- create a student from inside a group and enrol them in one step ---- */
+  const newInGroup = /^\/api\/groups\/([^/]+)\/students\/new$/.exec(p);
+  if (newInGroup && method === 'POST') {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية التعديل هنا.' });
+    const group = (doc.groups || []).find((g) => g.id === newInGroup[1]);
+    if (!group) return sendJson(res, 404, { error: 'المجموعة غير موجودة.' });
+    const name = String(body.name || '').trim();
+    if (name.length < 2) return sendJson(res, 400, { error: 'اكتب اسم الطالب.' });
+    const ctx = { passwordChanged: [], doc };
+    const engine = createEngine(doc, session.user_id, makeHooks(ctx));
+    let created;
+    try {
+      created = await withCenterLock(center.id, () => engine.api('/api/students', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          guardian_name: String(body.guardian_name || '').trim() || 'غير مسجل',
+          guardian_phone: String(body.guardian_phone || '').trim(),
+          groups: [{ group_id: group.id, fee: Number(group.default_fee || 0), discount: 0, billing_cycle: group.billing_cycle || 'monthly' }],
+        }),
+      }));
+    } catch (err) {
+      return sendJson(res, 400, { error: (err && err.message) || 'تعذر إضافة الطالب.' });
+    }
+    await store.saveCenter(center.id, doc);
+    return sendJson(res, 200, { ok: true, student: { id: created.id, name: created.name, code: created.code } });
+  }
+
   /* ---- report card: private link per student, opens without an account ---- */
   if (p === '/api/report-link' && method === 'POST') {
     const studentId = String(body.student_id || '');
@@ -569,6 +681,20 @@ async function handleApi(req, res, url) {
       return sendJson(res, 500, { error: 'تمت القراءة بس تعذر الحفظ. جرّب تاني.' });
     }
     return sendJson(res, 200, out);
+  }
+
+  /* ---- read a sheet just to pull a column of codes/names out of it ---- */
+  if (p === '/api/preview-table' && method === 'POST') {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية الاستيراد.' });
+    const b64 = String(body.data_base64 || '').replace(/^data:[^,]*,/, '');
+    if (!b64) return sendJson(res, 400, { error: 'ارفع ملف أولًا.' });
+    let rows;
+    try {
+      rows = parseTable(Buffer.from(b64, 'base64'));
+    } catch (e) {
+      return sendJson(res, 400, { error: 'تعذر قراءة الملف. اتأكد إنه Excel أو CSV.' });
+    }
+    return sendJson(res, 200, { rows: rows.slice(0, 500) });
   }
 
   /* ---- WhatsApp outbox (dry until a centre adds its credentials) ---- */
