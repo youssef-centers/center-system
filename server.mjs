@@ -8,11 +8,16 @@ import engineCjs from './core/engine.cjs';
 import { createHmac } from 'node:crypto';
 import { hashPassword, verifyPassword, newSessionToken, newCenterCode, newId, newPassword } from './core/auth.mjs';
 import { openStore } from './core/store.mjs';
+import { reportModel, renderReportPage, renderReportMissing, monthLabel } from './core/report.mjs';
+import { studentsSheet, invoicesSheet, paymentsSheet, attendanceSheet, toXlsxBuffer, importTable } from './core/sheets.mjs';
+import { parseTable } from './core/xlsx.mjs';
+import { waConfig, waReady, sendTemplate, normalizePhone, renderBody, WA_TEMPLATES } from './core/wa.mjs';
 
 const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
+const BUILD = 'report-excel-billing-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -149,6 +154,45 @@ const centerPublic = (doc) => {
 };
 
 /* ------------------------------------------------------------------ server */
+
+// The WhatsApp access token is a secret: it never travels back to a browser.
+const maskSettings = (s) => {
+  const out = Object.assign({}, s || {});
+  if (out.wa_token) { out.wa_token_set = true; delete out.wa_token; }
+  return out;
+};
+
+const requestOrigin = (req) => `${isHttps(req) ? 'https' : 'http'}://${req.headers.host || 'localhost'}`;
+
+/* ---- subscription plans: a NULL expiry means unlimited ---- */
+function planState(row) {
+  const expires = row && row.plan_expires_at ? new Date(row.plan_expires_at) : null;
+  const msLeft = expires ? expires.getTime() - Date.now() : null;
+  return {
+    plan: (row && row.plan) || (expires ? 'تجريبي' : 'مفتوح'),
+    expires_at: expires ? expires.toISOString() : null,
+    unlimited: !expires,
+    expired: !!expires && msLeft <= 0,
+    days_left: msLeft == null ? null : Math.ceil(msLeft / 86400000),
+  };
+}
+
+const planMessage = (st) => `انتهت مدة اشتراك السنتر${st.expires_at ? ' في ' + String(st.expires_at).slice(0, 10) : ''}. بياناتك محفوظة زي ما هي ومفيش حاجة اتلغت — كلّم إدارة النظام لتجديد الاشتراك وهترجع تكمل من نفس المكان.`;
+
+const TRIAL_DAYS = 30;
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const fileNameHeader = (name) => `attachment; filename="export.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`;
+
+function sendXlsx(res, name, buf) {
+  res.writeHead(200, {
+    'Content-Type': XLSX_MIME,
+    'Content-Disposition': fileNameHeader(name),
+    'Cache-Control': 'no-store',
+    'Content-Length': buf.length,
+  });
+  res.end(buf);
+}
 let store = null;
 let storeError = null;
 let storeReady = null;
@@ -263,6 +307,11 @@ async function handleAuth(req, res, url, body, method) {
     doc.users.push(owner);
     await store.createCenter({ id: centerId, code, name: centerName, data: doc });
     await store.replaceLogins(centerId, doc.users);
+    await store.setPlan(centerId, {
+      plan: 'تجريبي',
+      expiresAt: new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString(),
+      note: `${TRIAL_DAYS} يوم تجربة`,
+    });
     await startSession(res, req, centerId, ownerId);
     return sendJson(res, 200, { user: publicUser(owner), center: centerPublic(doc), csrf_token: newSessionToken() });
   }
@@ -299,12 +348,71 @@ async function handleAuth(req, res, url, body, method) {
       return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' + hint });
     }
     if (user.active === 0) return sendJson(res, 403, { error: 'هذا الحساب معطّل. راجع مدير السنتر.' });
+    const plan = planState(await store.getPlan(centerId));
+    if (plan.expired) return sendJson(res, 403, { error: planMessage(plan), plan_expired: true, plan });
     clearFailures(tkey);
     await startSession(res, req, centerId, user.id);
     return sendJson(res, 200, { user: publicUser(user), center: centerPublic(center.data), csrf_token: newSessionToken() });
   }
 
   return null;
+}
+
+/* ------------------------------------------------------- whatsapp triggers */
+// Every message is queued with its rendered text; the worker decides whether it
+// goes out live or is only recorded (dry) based on the centre's own settings.
+async function enqueueForChange({ p, method, body, result, doc, centerId }) {
+  const settings = doc.settings || {};
+  const centerPhone = String(settings.phone || (doc.me && doc.me.center && doc.me.center.phone) || '');
+  const findStu = (id) => (doc.students || []).find((s) => s.id === id) || {};
+  const groupName = (id) => ((doc.groups || []).find((g) => g.id === id) || {}).name || 'المجموعة';
+  const queue = [];
+
+  const att = /^\/api\/attendance\/([^/]+)$/.exec(p);
+  if (att && method === 'POST' && Array.isArray(body.records)) {
+    const gid = att[1];
+    for (const rec of body.records) {
+      if (rec.status !== 'absent') continue;
+      const s = findStu(rec.student_id);
+      const phone = normalizePhone(s.guardian_phone);
+      if (!phone) continue;
+      queue.push({
+        kind: 'absence', phone, name: s.name || '',
+        vars: [s.guardian_name || 'ولي الأمر', s.name || '', groupName(gid), body.session_date || todayISO(), centerPhone || '—'],
+      });
+    }
+  }
+
+  if (p === '/api/finance/invoices' && method === 'POST' && result && Number(result.amount) > 0) {
+    const s = findStu(body.student_id);
+    const phone = normalizePhone(s.guardian_phone);
+    if (phone) {
+      queue.push({
+        kind: 'invoice_due', phone, name: s.name || '',
+        vars: [s.guardian_name || 'ولي الأمر', String(body.period_label || ''), s.name || '',
+          String(result.amount), String(body.due_date || todayISO()), centerPhone || '—'],
+      });
+    }
+  }
+
+  if (p === '/api/finance/payments' && method === 'POST' && result && result.receipt_no) {
+    const s = (doc.students || []).find((x) => String(x.code || '') === String(result.student_code || '')) || {};
+    const phone = normalizePhone(s.guardian_phone);
+    if (phone) {
+      queue.push({
+        kind: 'receipt', phone, name: s.name || result.student_name || '',
+        vars: [s.guardian_name || 'ولي الأمر', s.name || result.student_name || '',
+          String(result.amount), String(result.receipt_no), centerPhone || '—'],
+      });
+    }
+  }
+
+  for (const q of queue) {
+    const text = renderBody(q.kind, q.vars);
+    if (!text) continue;
+    if (await store.waDuplicate(centerId, q.kind, q.phone, text)) continue;
+    await store.enqueueWa({ centerId, kind: q.kind, toPhone: q.phone, studentName: q.name, body: text, payload: { vars: q.vars } });
+  }
 }
 
 async function handleApi(req, res, url) {
@@ -334,24 +442,152 @@ async function handleApi(req, res, url) {
   const user = (doc.users || []).find((u) => u.id === session.user_id);
   if (!user) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
 
+  // an expired plan stops the whole centre from working; nothing is deleted
+  if (p !== '/api/auth/logout') {
+    const plan = planState(await store.getPlan(center.id));
+    if (plan.expired) return sendJson(res, 402, { error: planMessage(plan), plan_expired: true, plan });
+  }
+
   if (p === '/api/auth/me' && method === 'GET') {
     return sendJson(res, 200, { user: publicUser(user), center: centerPublic(doc), csrf_token: newSessionToken() });
   }
 
   if (p === '/api/settings') {
-    if (method === 'GET') return sendJson(res, 200, doc.settings || {});
+    if (method === 'GET') return sendJson(res, 200, maskSettings(doc.settings || {}));
     if (method === 'POST') {
       if (user.role !== 'owner') return sendJson(res, 403, { error: 'الإعدادات متاحة للمالك فقط.' });
-      const next = Object.assign({}, doc.settings || {}, body || {});
-      Object.keys(next).forEach((k) => { if (!next[k]) delete next[k]; });
+      const patch = Object.assign({}, body || {});
+      delete patch.wa_token_set;
+      // an empty token field means "keep the saved one"
+      if ('wa_token' in patch && !String(patch.wa_token || '').trim()) delete patch.wa_token;
+      const next = Object.assign({}, doc.settings || {}, patch);
+      Object.keys(next).forEach((k) => {
+        const keepFalsy = k.startsWith('wa_');
+        if (!next[k] && !keepFalsy) delete next[k];
+      });
       doc.settings = next;
       if (next.center_name) {
         doc.me.center.name = next.center_name;
         doc.me.user.name = doc.me.user.name || user.name;
       }
       await store.saveCenter(center.id, doc);
-      return sendJson(res, 200, next);
+      return sendJson(res, 200, maskSettings(next));
     }
+  }
+
+  /* ---- report card: private link per student, opens without an account ---- */
+  if (p === '/api/report-link' && method === 'POST') {
+    const studentId = String(body.student_id || '');
+    const student = (doc.students || []).find((s) => s.id === studentId);
+    if (!student) return sendJson(res, 404, { error: 'الطالب غير موجود.' });
+    if (user.role === 'teacher') {
+      const mine = new Set((doc.groups || []).filter((g) => g.teacher_id === user.id).map((g) => g.id));
+      const allowed = (doc.enrollments || []).some((e) => e.student_id === studentId && mine.has(e.group_id));
+      if (!allowed) return sendJson(res, 403, { error: 'الطالب ده مش في مجموعاتك.' });
+    } else if (user.role !== 'owner' && user.role !== 'secretary') {
+      return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية الوصول إلى هذه الشاشة.' });
+    }
+    const token = await store.ensureReportLink(center.id, studentId);
+    return sendJson(res, 200, { token, url: `${requestOrigin(req)}/r/${token}` });
+  }
+  if (p === '/api/report-link/revoke' && method === 'POST') {
+    if (user.role !== 'owner' && user.role !== 'secretary') {
+      return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية التعديل هنا.' });
+    }
+    const n = await store.revokeReportLinks(center.id, String(body.student_id || ''));
+    return sendJson(res, 200, { ok: true, revoked: n });
+  }
+
+  /* ---- Excel export ---- */
+  if (p.startsWith('/api/export/') && method === 'GET') {
+    const kind = p.slice('/api/export/'.length);
+    const manager = user.role === 'owner' || user.role === 'secretary';
+    if (!manager && !(kind === 'attendance' && user.role === 'teacher')) {
+      return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية التصدير.' });
+    }
+    const stamp = todayISO();
+    if (kind === 'students') return sendXlsx(res, `الطلاب-${stamp}.xlsx`, toXlsxBuffer(studentsSheet(doc)));
+    if (kind === 'invoices') return sendXlsx(res, `الفواتير-${stamp}.xlsx`, toXlsxBuffer(invoicesSheet(doc)));
+    if (kind === 'payments') return sendXlsx(res, `المدفوعات-${stamp}.xlsx`, toXlsxBuffer(paymentsSheet(doc)));
+    if (kind === 'attendance') {
+      const gid = url.searchParams.get('group_id') || (doc.groups || [])[0] && (doc.groups || [])[0].id;
+      if (!gid) return sendJson(res, 400, { error: 'مفيش مجموعات بعد.' });
+      const month = url.searchParams.get('month') || todayISO().slice(0, 7);
+      return sendXlsx(res, `الحضور-${monthLabel(month)}.xlsx`, toXlsxBuffer(attendanceSheet(doc, gid, month)));
+    }
+    return sendJson(res, 404, { error: 'نوع التصدير غير معروف.' });
+  }
+
+  /* ---- Excel import ---- */
+  if (p.startsWith('/api/import/') && method === 'POST') {
+    if (user.role !== 'owner' && user.role !== 'secretary') {
+      return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية الاستيراد.' });
+    }
+    const kind = p.slice('/api/import/'.length);
+    if (!['students', 'invoices', 'payments', 'attendance'].includes(kind)) {
+      return sendJson(res, 404, { error: 'نوع الاستيراد غير معروف.' });
+    }
+    const b64 = String(body.data_base64 || '').replace(/^data:[^,]*,/, '');
+    if (!b64) return sendJson(res, 400, { error: 'ارفع ملف أولًا.' });
+    let buf;
+    try { buf = Buffer.from(b64, 'base64'); } catch (e) { return sendJson(res, 400, { error: 'الملف غير صالح.' }); }
+    if (buf.length > 6 * 1024 * 1024) return sendJson(res, 413, { error: 'الملف كبير جدًا (الحد ٦ ميجا).' });
+    let rows;
+    try { rows = parseTable(buf); } catch (e) {
+      return sendJson(res, 400, { error: 'تعذر قراءة الملف. اتأكد إنه Excel (.xlsx) أو CSV.' });
+    }
+    if (rows.length > 3000) return sendJson(res, 400, { error: 'الملف فيه أكتر من ٣٠٠٠ صف — قسمه لأكتر من ملف.' });
+
+    const ctx = { passwordChanged: [] };
+    const engine = createEngine(doc, session.user_id, makeHooks(ctx));
+    const callApi = (path, method2, body2) => engine.api(path, {
+      method: method2,
+      body: method2 === 'GET' ? undefined : JSON.stringify(body2 || {}),
+    });
+    let out;
+    try {
+      out = await withCenterLock(center.id, () => importTable({ kind, rows, doc, callApi }));
+    } catch (err) {
+      return sendJson(res, 400, { error: (err && err.message) || 'تعذر الاستيراد.' });
+    }
+    try {
+      await store.saveCenter(center.id, doc);
+      await store.replaceLogins(center.id, doc.users || []);
+    } catch (err) {
+      console.error('import save failed', err);
+      return sendJson(res, 500, { error: 'تمت القراءة بس تعذر الحفظ. جرّب تاني.' });
+    }
+    return sendJson(res, 200, out);
+  }
+
+  /* ---- WhatsApp outbox (dry until a centre adds its credentials) ---- */
+  if (p === '/api/wa/log' && method === 'GET') {
+    const [rows, counts] = await Promise.all([store.waLog(center.id, 30), store.waCounts(center.id)]);
+    const cfg = waConfig(doc.settings || {});
+    return sendJson(res, 200, {
+      rows: rows.map((r) => ({
+        id: String(r.id), kind: r.kind, to_phone: r.to_phone, student_name: r.student_name,
+        body: r.body, status: r.status, mode: r.mode, last_error: r.last_error, created_at: r.created_at,
+      })),
+      counts,
+      ready: waReady(cfg),
+      enabled: cfg.enabled,
+      templates: Object.keys(WA_TEMPLATES).map((k) => ({
+        key: k, title: WA_TEMPLATES[k].title, template: cfg.templates[k] || WA_TEMPLATES[k].template,
+        category: WA_TEMPLATES[k].category, body: WA_TEMPLATES[k].body, params: WA_TEMPLATES[k].params,
+      })),
+    });
+  }
+  if (p === '/api/wa/test' && method === 'POST') {
+    if (user.role !== 'owner') return sendJson(res, 403, { error: 'الإعدادات متاحة للمالك فقط.' });
+    const phone = normalizePhone(body.phone);
+    if (phone.length < 10) return sendJson(res, 400, { error: 'اكتب رقم موبايل صحيح بالكود الدولي.' });
+    const vars = ['ولي الأمر', 'طالب تجريبي', 'مجموعة تجريبية', todayISO(), (doc.settings || {}).phone || '—'];
+    const id = await store.enqueueWa({
+      centerId: center.id, kind: 'absence', toPhone: phone, studentName: 'رسالة تجريبية',
+      body: renderBody('absence', vars), payload: { vars },
+    });
+    return sendJson(res, 200, { ok: true, id: String(id), phone });
   }
 
   // Everything else runs through the app's own API logic, scoped to this centre.
@@ -375,6 +611,11 @@ async function handleApi(req, res, url) {
       // a password change ends every other session for that user
       for (const uid of new Set(ctx.passwordChanged)) {
         await store.deleteSessionsForUser(uid, uid === session.user_id ? session.token : null);
+      }
+      try {
+        await enqueueForChange({ p, method, body, result, doc, centerId: center.id });
+      } catch (err) {
+        console.error('whatsapp enqueue failed', err && err.message);
       }
     } catch (err) {
       console.error('save failed', err);
@@ -517,25 +758,76 @@ a{color:#7fb6f5}</style>
     doc.users.push({ id: ownerId, name: ownerName, username, role: 'owner', phone: '', active: 1, created_at: new Date().toISOString(), password_hash: hashPassword(password) });
     await store.createCenter({ id: centerId, code, name: centerName, data: doc });
     await store.replaceLogins(centerId, doc.users);
+    await store.setPlan(centerId, {
+      plan: 'تجريبي',
+      expiresAt: new Date(Date.now() + TRIAL_DAYS * 86400000).toISOString(),
+      note: `${TRIAL_DAYS} يوم تجربة`,
+    });
+    res.writeHead(302, { Location: '/admin' });
+    return res.end();
+  }
+
+  if (url.pathname === '/admin/plan' && req.method === 'POST') {
+    const body = await readForm(req);
+    const centerId = String(body.center_id || '');
+    const choice = String(body.duration || '30');
+    const center = centerId ? await store.getCenterById(centerId) : null;
+    if (!center) {
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><p dir="rtl">السنتر غير موجود.</p><p dir="rtl"><a href="/admin">رجوع</a></p>');
+    }
+    if (choice === 'unlimited') {
+      await store.setPlan(centerId, { plan: 'مفتوح', expiresAt: null, note: 'مفتوح' });
+    } else if (choice === 'expire') {
+      const current = await store.getPlan(centerId);
+      await store.setPlan(centerId, {
+        plan: (current && current.plan) || 'منتهي',
+        expiresAt: new Date(Date.now() - 86400000).toISOString(),
+        note: 'إيقاف يدوي',
+      });
+    } else {
+      const days = Number(choice) || 30;
+      const current = await store.getPlan(centerId);
+      const currentMs = current && current.plan_expires_at ? new Date(current.plan_expires_at).getTime() : 0;
+      // extending a plan that has not lapsed adds to what is left, not to today
+      const base = currentMs > Date.now() ? currentMs : Date.now();
+      const plan = days >= 365 ? 'سنوي' : days >= 90 ? '٣ شهور' : 'شهري';
+      await store.setPlan(centerId, { plan, expiresAt: new Date(base + days * 86400000).toISOString(), note: `+${days} يوم` });
+    }
     res.writeHead(302, { Location: '/admin' });
     return res.end();
   }
 
   const rows = await store.listCenters();
-  const list = rows.map((r) => `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td><td>${r.users}</td><td>${new Date(r.created_at).toISOString().slice(0, 10)}</td><td><form method="post" action="/admin/reset-owner" onsubmit="return confirm('تعيين باسورد جديد لمالك السنتر ده؟')"><input type="hidden" name="center_id" value="${escapeHtml(r.id)}"><button type="submit" class="reset">باسورد جديد للمالك</button></form></td></tr>`).join('');
+  const list = rows.map((r) => {
+    const st = planState(r);
+    const planCell = st.unlimited
+      ? '<span class="ok">مفتوح</span>'
+      : `<strong>${escapeHtml(st.plan)}</strong><div class="sub">${escapeHtml(String(st.expires_at).slice(0, 10))} · ${st.expired ? '<span class="bad">منتهي</span>' : escapeHtml(String(st.days_left)) + ' يوم'}</div>`;
+    return `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td><td>${r.users}</td><td>${new Date(r.created_at).toISOString().slice(0, 10)}</td><td>${planCell}</td>` +
+      `<td><form method="post" action="/admin/plan" class="inline"><input type="hidden" name="center_id" value="${escapeHtml(r.id)}">` +
+      `<select name="duration"><option value="30">+30 يوم</option><option value="90">+3 شهور</option><option value="365">+سنة</option><option value="unlimited">مفتوح</option><option value="expire">إيقاف الآن</option></select>` +
+      `<button type="submit" class="go">تطبيق</button></form></td>` +
+      `<td><form method="post" action="/admin/reset-owner" onsubmit="return confirm('تعيين باسورد جديد لمالك السنتر ده؟')"><input type="hidden" name="center_id" value="${escapeHtml(r.id)}"><button type="submit" class="reset">باسورد جديد للمالك</button></form></td></tr>`;
+  }).join('');
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>إدارة السناتر</title>
 <style>body{font-family:system-ui,sans-serif;background:#0f1b2b;color:#eaf2fb;padding:24px;margin:0}
-h1{font-size:22px}table{border-collapse:collapse;width:100%;max-width:760px;margin:18px 0}
-td,th{border-bottom:1px solid #2a3b52;padding:8px;text-align:right;font-size:14px}
+h1{font-size:22px}table{border-collapse:collapse;width:100%;max-width:980px;margin:18px 0}
+td,th{border-bottom:1px solid #2a3b52;padding:8px;text-align:right;font-size:14px;vertical-align:top}
 form{background:#16263a;padding:16px;border-radius:12px;max-width:760px}
+td form{background:none;padding:0;margin:0;border-radius:0}
+form.inline{display:flex;gap:6px;align-items:center}
+select{background:#0f1b2b;border:1px solid #2a3b52;color:#eaf2fb;padding:7px;border-radius:8px}
 input{background:#0f1b2b;border:1px solid #2a3b52;color:#eaf2fb;padding:8px;border-radius:8px;margin:4px 0;width:100%}
 button{background:#2f7bd6;color:#fff;border:0;padding:10px 18px;border-radius:8px;font-weight:700;margin-top:8px}
 button.reset{background:#b4492b;padding:7px 12px;font-size:13px;margin:0}
-td form{margin:0}
+button.go{background:#1f8a5b;padding:7px 12px;font-size:13px;margin:0}
+.sub{font-size:12px;color:#93a8bf;margin-top:2px}
+.ok{color:#5fd39b;font-weight:700}.bad{color:#ff8f7a;font-weight:700}
 label{display:block;font-size:13px;margin-top:8px}</style>
 <h1>السناتر على النظام (${rows.length})</h1>
-<table><tr><th>الكود</th><th>الاسم</th><th>المستخدمين</th><th>تاريخ الإنشاء</th><th>إعادة تعيين</th></tr>${list || '<tr><td colspan="5">لا يوجد سناتر بعد</td></tr>'}</table>
+<table><tr><th>الكود</th><th>الاسم</th><th>المستخدمين</th><th>تاريخ الإنشاء</th><th>الاشتراك</th><th>تجديد</th><th>إعادة تعيين</th></tr>${list || '<tr><td colspan="7">لا يوجد سناتر بعد</td></tr>'}</table>
 <h2>إنشاء سنتر جديد</h2>
 <form method="post" action="/admin/create">
 <label>اسم السنتر<input name="center_name" required></label>
@@ -543,7 +835,8 @@ label{display:block;font-size:13px;margin-top:8px}</style>
 <label>اسم المستخدم<input name="username" required dir="ltr"></label>
 <label>كلمة المرور (٨ حروف على الأقل)<input name="password" required dir="ltr"></label>
 <label>كود السنتر (اختياري)<input name="center_code" dir="ltr"></label>
-<button type="submit">إنشاء</button></form></html>`);
+<button type="submit">إنشاء</button></form>
+<p style="font-size:13px;color:#93a8bf">السنتر الجديد بيبدأ بتجربة ${TRIAL_DAYS} يوم. لو الاشتراك خلص، السنتر بيتقفل عند الدخول وبياناته بتفضل زي ما هي، وأول ما تجدد بيفتح تاني.</p></html>`);
 }
 
 /* ------------------------------------------------------------------ static */
@@ -570,12 +863,121 @@ async function serveStatic(req, res, url) {
   }
 }
 
+/* ------------------------------------------------------- public report card */
+async function serveReport(req, res, url) {
+  const token = url.pathname.replace(/^\/r\//, '').replace(/\/+$/, '');
+  const missing = (reason) => {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderReportMissing(reason));
+  };
+  if (!token) return missing();
+  if (!store) {
+    await Promise.race([storeReady, new Promise((r) => setTimeout(r, 8000))]);
+    if (!store) {
+      res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(renderReportMissing('الخدمة بتجهّز، جرّب تحديث الصفحة بعد لحظات.'));
+    }
+  }
+  const link = await store.getReportLink(token);
+  if (!link) return missing();
+  const center = await store.getCenterById(link.center_id);
+  if (!center) return missing();
+  const model = reportModel(center.data, link.student_id, url.searchParams.get('month'));
+  if (!model) return missing();
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+  });
+  res.end(renderReportPage(model));
+}
+
+/* ------------------------------------------------- per-centre app manifest */
+let baseManifest = null;
+async function manifestBase() {
+  if (baseManifest) return baseManifest;
+  try {
+    baseManifest = JSON.parse(await readFile(path.join(PUBLIC_DIR, 'manifest-base.json'), 'utf8'));
+  } catch (e) { /* fall through to the default */ }
+  if (!baseManifest) {
+    baseManifest = { name: 'نظام إدارة السنتر', short_name: 'السنتر', display: 'standalone', dir: 'rtl', lang: 'ar', icons: [] };
+  }
+  return baseManifest;
+}
+
+async function serveManifest(req, res) {
+  const base = await manifestBase();
+  const out = Object.assign({}, base);
+  let name = 'نظام إدارة السنتر';
+  let color = out.theme_color || '#102b46';
+  try {
+    const token = parseCookies(req)[COOKIE];
+    if (store && token) {
+      const session = await store.getSession(token);
+      if (session) {
+        const center = await store.getCenterById(session.center_id);
+        const settings = (center && center.data && center.data.settings) || {};
+        name = settings.center_name || (center && center.name) || name;
+        color = settings.color || color;
+        if (settings.logo) {
+          out.icons = [{ src: settings.logo, sizes: '512x512', type: 'image/png', purpose: 'any' }];
+        }
+      }
+    }
+  } catch (e) { /* keep the default name */ }
+  out.name = `${name} — إدارة السنتر`;
+  const short = String(name).trim();
+  out.short_name = short.length <= 12 ? short : (short.slice(0, 12).replace(/\s+\S*$/, '') || short.slice(0, 12));
+  out.theme_color = color;
+  out.start_url = '/';
+  out.scope = '/';
+  out.dir = 'rtl';
+  out.lang = 'ar';
+  out.display = 'standalone';
+  res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.end(JSON.stringify(out));
+}
+
+/* ----------------------------------------------------- whatsapp outbox worker */
+let waBusy = false;
+async function waTick() {
+  if (!store || waBusy) return;
+  waBusy = true;
+  try {
+    const rows = await store.takeWa(15);
+    for (const row of rows) {
+      const center = await store.getCenterById(row.center_id).catch(() => null);
+      if (!center) {
+        await store.finishWa(row.id, { status: 'failed', error: 'السنتر غير موجود' });
+        continue;
+      }
+      const cfg = waConfig((center.data && center.data.settings) || {});
+      if (!waReady(cfg)) {
+        await store.finishWa(row.id, { status: 'dry', mode: 'dry' });
+        continue;
+      }
+      const vars = (row.payload && row.payload.vars) || [];
+      const sent = await sendTemplate(cfg, { to: row.to_phone, kind: row.kind, vars });
+      await store.finishWa(row.id, sent.ok
+        ? { status: 'sent', mode: 'live' }
+        : { status: 'failed', mode: 'live', error: sent.error });
+    }
+  } catch (err) {
+    console.error('whatsapp worker', err && err.message);
+  } finally {
+    waBusy = false;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return await handleAdmin(req, res, url);
-    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store });
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store, build: BUILD });
+    if (url.pathname === '/manifest.webmanifest') return await serveManifest(req, res);
+    if (url.pathname.startsWith('/r/')) return await serveReport(req, res, url);
     return await serveStatic(req, res, url);
   } catch (err) {
     console.error('request failed', err);
@@ -586,6 +988,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`centre system on http://localhost:${PORT}`);
+  setInterval(waTick, 45000).unref();
 });
 
 const shutdown = async () => { server.close(); if (store) await store.close(); process.exit(0); };

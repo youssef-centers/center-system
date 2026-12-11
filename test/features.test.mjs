@@ -1,0 +1,262 @@
+// Report card links, Excel import/export, per-centre manifest and the WhatsApp outbox.
+import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { buildXlsx, parseTable } from '../core/xlsx.mjs';
+
+const PORT = Number(process.env.TEST_PORT || 8097);
+const BASE = process.env.TEST_BASE || `http://127.0.0.1:${PORT}`;
+const PGDIR = '/tmp/cs-feat-pg';
+const STAMP = Date.now().toString(36);
+
+function client() {
+  let cookie = '';
+  return async function call(path, { method = 'GET', body, raw = false } = {}) {
+    const res = await fetch(BASE + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    if (raw) return { status: res.status, headers: res.headers, buf: Buffer.from(await res.arrayBuffer()) };
+    let data = null;
+    const text = await res.text();
+    try { data = JSON.parse(text); } catch (e) { data = text; }
+    return { status: res.status, data };
+  };
+}
+
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok, detail: ok ? undefined : detail });
+  if (!ok) throw new Error(`FAILED: ${name} :: ${JSON.stringify(detail)}`);
+}
+
+async function waitForServer() {
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    try { if ((await fetch(BASE + '/healthz')).ok) return; } catch (e) { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error('server did not start');
+}
+
+let child = { kill() {} };
+let serverLog = '';
+if (!process.env.TEST_BASE) {
+  rmSync(PGDIR, { recursive: true, force: true });
+  child = spawn(process.execPath, ['server.mjs'], {
+    cwd: new URL('..', import.meta.url).pathname,
+    env: { ...process.env, PORT: String(PORT), PGLITE_DIR: PGDIR, PLATFORM_ADMIN_USER: 'adm', PLATFORM_ADMIN_PASSWORD: 'admpw' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout.on('data', (d) => { serverLog += d.toString(); });
+  child.stderr.on('data', (d) => { serverLog += d.toString(); });
+}
+
+try {
+  await waitForServer();
+  const A = client();
+  const reg = await A('/api/auth/register-center', {
+    method: 'POST',
+    body: { center_name: 'سنتر التقرير', owner_name: 'مالك', username: 'owner_' + STAMP, password: 'Passw0rd!A', phone: '01111111111' },
+  });
+  check('register centre', reg.status === 200, reg);
+
+  const teacher = await A('/api/users', { method: 'POST', body: { name: 'مستر كيمياء', username: 't_' + STAMP, role: 'teacher', password: 'teacher1234' } });
+  const group = await A('/api/groups', { method: 'POST', body: { name: 'كيمياء السبت', teacher_id: teacher.data.id, weekdays: ['السبت'], starts_at: '10:00', ends_at: '12:00', default_fee: 400, center_percent: 25 } });
+  check('group created', group.status === 200, group);
+
+  const student = await A('/api/students', { method: 'POST', body: { name: 'أحمد محمود', guardian_name: 'محمود', guardian_phone: '01000000003', groups: [{ group_id: group.data.id, fee: 400 }] } });
+  check('student created', student.status === 200, student);
+  const sid = student.data.id;
+
+  await A('/api/grades', { method: 'POST', body: { group_id: group.data.id, exam_month: new Date().toISOString().slice(0, 7), exam_title: 'امتحان الشهر', max_score: 50, scores: [{ student_id: sid, score: 45 }] } });
+  await A('/api/attendance/' + group.data.id, { method: 'POST', body: { session_date: new Date().toISOString().slice(0, 10), records: [{ student_id: sid, status: 'absent', note: '' }] } });
+  const inv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sid, group_id: group.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }], due_date: new Date().toISOString().slice(0, 10) } });
+  check('invoice created', inv.status === 200 && inv.data.amount === 400, inv);
+  const pay = await A('/api/finance/payments', { method: 'POST', body: { invoice_id: inv.data.id, amount: 400, method: 'cash' } });
+  check('payment recorded', pay.status === 200 && pay.data.receipt_no, pay);
+
+  /* ---- whatsapp outbox fills up (dry, nothing sent) ---- */
+  const waLog = await A('/api/wa/log');
+  check('wa log: three messages queued', waLog.status === 200 && waLog.data.counts.pending === 3, waLog.data && waLog.data.counts);
+  const kinds = (waLog.data.rows || []).map((r) => r.kind).sort();
+  check('wa log: absence + invoice + receipt', JSON.stringify(kinds) === JSON.stringify(['absence', 'invoice_due', 'receipt']), kinds);
+  check('wa log: not ready (dry)', waLog.data.ready === false, waLog.data.ready);
+  const absenceRow = (waLog.data.rows || []).find((r) => r.kind === 'absence');
+  check('wa log: absence text has the student name', absenceRow && absenceRow.body.includes('أحمد محمود'), absenceRow && absenceRow.body);
+  check('wa log: phone normalised to international', absenceRow && absenceRow.to_phone === '201000000003', absenceRow && absenceRow.to_phone);
+
+  /* ---- report card link ---- */
+  const link = await A('/api/report-link', { method: 'POST', body: { student_id: sid } });
+  check('report link created', link.status === 200 && /\/r\/rc_/.test(link.data.url), link);
+  const link2 = await A('/api/report-link', { method: 'POST', body: { student_id: sid } });
+  check('report link is reused, not duplicated', link2.data.token === link.data.token, link2.data);
+
+  const publicRes = await fetch(link.data.url);
+  const publicHtml = await publicRes.text();
+  check('public report opens without a session', publicRes.status === 200, publicRes.status);
+  check('report shows the student', publicHtml.includes('أحمد محمود'), 'name missing');
+  check('report shows the score', publicHtml.includes('45') && publicHtml.includes('50'), 'score missing');
+  check('report shows the centre name', publicHtml.includes('سنتر التقرير'), 'centre missing');
+  check('report is print ready', publicHtml.includes('@media print') && publicHtml.includes('window.print'), 'no print css');
+  check('report hides money', !publicHtml.includes('400') || !publicHtml.includes('فاتورة'), 'money leaked');
+  check('report is not indexable', /noindex/.test(publicHtml), 'robots');
+
+  const bad = await fetch(BASE + '/r/rc_doesnotexist');
+  check('unknown link -> 404 page', bad.status === 404, bad.status);
+
+  const revoke = await A('/api/report-link/revoke', { method: 'POST', body: { student_id: sid } });
+  check('link revoked', revoke.status === 200 && revoke.data.revoked === 1, revoke);
+  const afterRevoke = await fetch(link.data.url);
+  check('revoked link stops working', afterRevoke.status === 404, afterRevoke.status);
+  const fresh = await A('/api/report-link', { method: 'POST', body: { student_id: sid } });
+  check('a new link can be issued after revoking', fresh.data.token !== link.data.token, fresh.data);
+
+  /* ---- excel export ---- */
+  const xStudents = await A('/api/export/students', { raw: true });
+  check('students export is an xlsx', xStudents.status === 200 && xStudents.buf.slice(0, 2).toString() === 'PK', xStudents.status);
+  const sRows = parseTable(xStudents.buf);
+  check('students export has header + row', sRows.length === 2 && sRows[0][1] === 'اسم الطالب' && sRows[1][1] === 'أحمد محمود', sRows);
+
+  const xInvoices = await A('/api/export/invoices', { raw: true });
+  const iRows = parseTable(xInvoices.buf);
+  check('invoices export carries the invoice', iRows.length === 2 && iRows[1].includes('INV-0001'), iRows[1]);
+
+  const xPayments = await A('/api/export/payments', { raw: true });
+  const pRows = parseTable(xPayments.buf);
+  check('payments export carries the receipt', pRows.length === 2 && pRows[1][0] === pay.data.receipt_no, pRows[1]);
+
+  const xAtt = await A('/api/export/attendance?group_id=' + encodeURIComponent(group.data.id), { raw: true });
+  const aRows = parseTable(xAtt.buf);
+  check('attendance export has a day column per day of month', aRows[0].includes('1') && aRows[0].includes('31'), aRows[0]);
+  check('attendance export marks the absence', aRows[1].includes('غ'), aRows[1]);
+
+  /* ---- excel import ---- */
+  const sheet = buildXlsx({
+    sheet: 'الطلاب',
+    columns: [{ key: 'name', label: 'اسم الطالب' }, { key: 'guardian', label: 'ولي الأمر' }, { key: 'phone', label: 'واتساب ولي الأمر' }, { key: 'group', label: 'المجموعة' }],
+    rows: [
+      { name: 'منى سعيد', guardian: 'سعيد', phone: '01222222222', group: 'كيمياء السبت' },
+      { name: 'كريم فتحي', guardian: 'فتحي', phone: '01233333333', group: 'مجموعة مش موجودة' },
+      { name: 'أحمد محمود', guardian: 'محمود', phone: '01000000003', group: '' },
+    ],
+  });
+  const imp = await A('/api/import/students', { method: 'POST', body: { filename: 'students.xlsx', data_base64: sheet.toString('base64') } });
+  check('students import created 2', imp.status === 200 && imp.data.created === 2, imp.data);
+  check('students import skipped the duplicate', imp.data.skipped === 1, imp.data);
+  check('students import reported the missing group', (imp.data.errors || []).some((e) => e.includes('مجموعة مش موجودة')), imp.data.errors);
+
+  const studentsNow = await A('/api/students');
+  check('imported students are listed', studentsNow.data.length === 3, studentsNow.data.length);
+  const mona = studentsNow.data.find((s) => s.name === 'منى سعيد');
+  check('imported student joined the group by name', mona && mona.group_count === 1, mona);
+
+  const paySheet = buildXlsx({
+    sheet: 'مدفوعات',
+    columns: [{ key: 'who', label: 'الطالب' }, { key: 'amount', label: 'المبلغ' }, { key: 'method', label: 'طريقة الدفع' }],
+    rows: [{ who: 'أحمد محمود', amount: 100, method: 'نقدي' }],
+  });
+  await A('/api/finance/invoices', { method: 'POST', body: { student_id: sid, group_id: group.data.id, period_label: 'يناير 2027', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
+  const impPay = await A('/api/import/payments', { method: 'POST', body: { filename: 'pay.xlsx', data_base64: paySheet.toString('base64') } });
+  check('payments import recorded one payment', impPay.status === 200 && impPay.data.created === 1, impPay.data);
+  const invoices = await A('/api/finance/invoices');
+  const partial = invoices.data.find((i) => i.period_label === 'يناير 2027');
+  check('imported payment landed on the open invoice', partial && partial.balance === 300, partial);
+
+  const attSheet = Buffer.from('المجموعة,التاريخ,الطالب,الحالة\nكيمياء السبت,' + new Date().toISOString().slice(0, 10) + ',منى سعيد,حاضر\n', 'utf8');
+  const impAtt = await A('/api/import/attendance', { method: 'POST', body: { filename: 'att.csv', data_base64: attSheet.toString('base64') } });
+  check('attendance import accepted a csv', impAtt.status === 200 && impAtt.data.created === 1, impAtt.data);
+
+  /* ---- manifest follows the centre ---- */
+  const manifest = await A('/manifest.webmanifest');
+  check('manifest carries the centre name', manifest.status === 200 && String(manifest.data.name).includes('سنتر التقرير'), manifest.data && manifest.data.name);
+  check('manifest keeps the icons', Array.isArray(manifest.data.icons) && manifest.data.icons.length >= 1, manifest.data && manifest.data.icons && manifest.data.icons.length);
+  const anonManifest = await fetch(BASE + '/manifest.webmanifest');
+  const anonJson = await anonManifest.json();
+  check('anonymous manifest has no centre name', !String(anonJson.name).includes('سنتر التقرير'), anonJson.name);
+
+  /* ---- whatsapp settings never leak the token ---- */
+  const save = await A('/api/settings', { method: 'POST', body: { wa_phone_id: '123456', wa_token: 'EAAG-secret-token', wa_enabled: false } });
+  check('wa settings saved without echoing the token', save.status === 200 && !JSON.stringify(save.data).includes('secret-token'), save.data);
+  const settingsNow = await A('/api/settings');
+  check('wa token is masked on read', !JSON.stringify(settingsNow.data).includes('secret-token') && settingsNow.data.wa_token_set === true, settingsNow.data);
+  check('wa_enabled false survives a save', settingsNow.data.wa_enabled === false, settingsNow.data);
+  const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
+  check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
+
+  /* ---- a teacher cannot export money ---- */
+  const T = client();
+  await T('/api/auth/login', { method: 'POST', body: { username: 't_' + STAMP, password: 'teacher1234', center_code: reg.data.center.center_code } });
+  const tExp = await T('/api/export/invoices', { raw: true });
+  check('teacher cannot export invoices', tExp.status === 403, tExp.status);
+  const tRep = await T('/api/report-link', { method: 'POST', body: { student_id: sid } });
+  check('teacher can issue a card for their own student', tRep.status === 200, tRep.status);
+
+  /* ---- subscription: lapse blocks the login, data survives, extending reopens ---- */
+  const ADMIN_AUTH = 'Basic ' + Buffer.from('adm:admpw').toString('base64');
+  const adminGet = async (path, init = {}) => fetch(BASE + path, { ...init, headers: { ...(init.headers || {}), Authorization: ADMIN_AUTH } });
+  const centerId = reg.data.center.id;
+
+  const adminPage = await adminGet('/admin');
+  const adminHtml = await adminPage.text();
+  check('admin page lists the centre', adminPage.status === 200 && adminHtml.includes('سنتر التقرير'), adminPage.status);
+  check('admin page shows a trial for the new centre', adminHtml.includes('تجريبي') && adminHtml.includes('يوم'), 'no plan shown');
+
+  const expire = await adminGet('/admin/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'center_id=' + encodeURIComponent(centerId) + '&duration=expire',
+  });
+  check('admin can expire a centre', expire.status === 302 || expire.status === 200, expire.status);
+
+  const freshLogin = client();
+  const blocked = await freshLogin('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
+  check('login is blocked once the plan lapses', blocked.status === 403 && blocked.data.plan_expired === true, blocked);
+  check('blocked message is Arabic and mentions renewal', /انتهت مدة اشتراك/.test(blocked.data.error) && /تجديد/.test(blocked.data.error), blocked.data.error);
+
+  const liveSession = await A('/api/students');
+  check('an open session is stopped too (402)', liveSession.status === 402 && liveSession.data.plan_expired === true, liveSession);
+
+  const logoutStillWorks = await A('/api/auth/logout', { method: 'POST', body: {} });
+  check('logout still works while blocked', logoutStillWorks.status === 200, logoutStillWorks);
+
+  const renew = await adminGet('/admin/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'center_id=' + encodeURIComponent(centerId) + '&duration=30',
+  });
+  check('admin can extend a centre', renew.status === 302 || renew.status === 200, renew.status);
+
+  const backIn = client();
+  const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
+  check('extending lets the centre back in', relogin.status === 200, relogin);
+  const dataAfter = await backIn('/api/students');
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 3, dataAfter.data && dataAfter.data.length);
+  const invoicesAfter = await backIn('/api/finance/invoices');
+  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 2, invoicesAfter.data && invoicesAfter.data.length);
+
+  const unlimited = await adminGet('/admin/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'center_id=' + encodeURIComponent(centerId) + '&duration=unlimited',
+  });
+  check('admin can set unlimited', unlimited.status === 302 || unlimited.status === 200, unlimited.status);
+  const afterUnlimited = await backIn('/api/dashboard');
+  check('unlimited plan keeps working', afterUnlimited.status === 200, afterUnlimited.status);
+
+  const ownerCannotExtend = await backIn('/admin/plan', { method: 'POST', body: { center_id: centerId, duration: 'expire' } });
+  check('a centre owner cannot reach the admin plan route', ownerCannotExtend.status !== 302, ownerCannotExtend.status);
+  const stillWorks = await backIn('/api/dashboard');
+  check('an unauthenticated plan change did nothing', stillWorks.status === 200, stillWorks.status);
+
+  console.log(JSON.stringify({ ok: true, checks: results.length, results }, null, 1));
+  child.kill('SIGTERM');
+} catch (err) {
+  console.error('TEST ERROR:', err.message);
+  console.error('--- server log ---\n' + serverLog.slice(-3000));
+  console.log(JSON.stringify({ ok: false, results }, null, 1));
+  try { child.kill('SIGKILL'); } catch (e) {}
+  process.exit(1);
+}

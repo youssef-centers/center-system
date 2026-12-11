@@ -47,7 +47,7 @@ const remote = `https://x-access-token:${TOKEN}@github.com/${owner}/${REPO}.git`
 try { run(['init', '-b', 'main']); } catch (e) {}
 run(['add', '-A']);
 try {
-  run(['-c', 'user.name=youssef-centers', '-c', 'user.email=zero200967+center@gmail.com', 'commit', '-m', 'centre system: server + postgres, multi-tenant']);
+  run(['-c', 'user.name=youssef-centers', '-c', 'user.email=zero200967+center@gmail.com', 'commit', '-m', 'report card links, excel import/export, whatsapp dry-run outbox, subscription plans']);
 } catch (e) { console.log('nothing new to commit'); }
 try { run(['remote', 'remove', 'origin']); } catch (e) {}
 run(['remote', 'add', 'origin', remote]);
