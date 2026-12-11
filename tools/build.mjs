@@ -92,6 +92,16 @@ for (const [from, to] of passPatches) {
   block = block.replace(from, to);
 }
 
+// --- numbering comes from each centre's own settings
+const codePatches = [
+  ["code: 'S' + String(DB.students.length + 1).padStart(5, '0')", "code: hooks.studentCode(DB.students.length + 1)"],
+  ["number: 'INV-' + String(max + 1).padStart(4, '0')", "number: hooks.invoiceNumber(max + 1)"],
+];
+for (const [from, to] of codePatches) {
+  must(block.includes(from), 'code patch: ' + from.slice(0, 40));
+  block = block.replace(from, to);
+}
+
 // --- demo seeding: never run it against a real centre
 const seedPatches = [
   ['  seedWallet();\n', ''],
@@ -146,7 +156,7 @@ window.DEMO = (function () {
     entityLabels: ENTITY_LABELS,
     hasStorage: true,
     getSettings: function () { return settings; },
-    centerName: function () { return settings.center_name || 'السنتر'; },
+    centerName: function () { return settings.center_name || 'نظام إدارة السنتر'; },
     loadSettings: async function () {
       try { settings = await api('/api/settings'); } catch (e) { settings = {}; }
       return settings;
@@ -172,6 +182,9 @@ work = work.slice(0, dbScriptStart) + SHIM + work.slice(backendEnd);
 work = work.replace("? 'نسخة تجريبية — البيانات محفوظة على المتصفح'", "? 'نظام إدارة السنتر — البيانات محفوظة على السيرفر'");
 work = work.replace(": 'نسخة تجريبية — البيانات وهمية والتغييرات مؤقتة';", ": 'نظام إدارة السنتر';");
 work = work.split('سنتر الدحيح').join('نظام إدارة السنتر');
+// the brand block must come from the centre's own settings, never a hard-coded mark
+must(work.includes('`<div class="brand-mark"${st}>SC</div>`'), 'brand mark');
+work = work.replace('`<div class="brand-mark"${st}>SC</div>`', '`<div class="brand-mark"${st}>${brandInitials()}</div>`');
 work = work.replace('نسخة تجريبية 1.13 · البيانات محفوظة على هذا المتصفح', 'نظام السنتر · البيانات محفوظة على السيرفر');
 work = work.replace('<title>تجربة برنامج السنتر</title>', '<title>نظام إدارة السنتر</title>');
 

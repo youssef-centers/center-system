@@ -328,3 +328,9 @@ a.btn{text-decoration:none}
 /* dense tables: a little tighter so nothing wraps or scrolls sideways */
 .tbl-students td,.tbl-students th,.t-inv td,.t-inv th,.t-pay td,.t-pay th,.t-grp td,.t-grp th,.t-pinv td,.t-pinv th{padding:10px 8px}
 .tbl-students td,.t-inv td,.t-pay td,.t-grp td,.t-pinv td{font-size:11.5px}
+
+/* centre-chosen typography and text size */
+html[data-font="system"] body{font-family:"Segoe UI",Tahoma,Arial,system-ui,-apple-system,sans-serif!important}
+html[data-font="serif"] body{font-family:Georgia,"Times New Roman","Traditional Arabic","Amiri",serif!important}
+html[data-scale="0.9"] .app-shell{zoom:.92}
+html[data-scale="1.1"] .app-shell{zoom:1.08}

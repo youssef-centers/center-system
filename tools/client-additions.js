@@ -241,16 +241,82 @@
     }
   }
 
+  /* ---- look and feel: font, text size, hidden screens, numbering prefixes ---- */
+  const HIDEABLE = [['inventory', 'المخزون والجرد'], ['expenses', 'المصروفات'], ['wallet', 'محافظ المعلمين'],
+    ['messages', 'رسائل واتساب'], ['audit', 'سجل المراقبة'], ['reports', 'التقارير']];
+
+  function opt(value, label, current) {
+    return '<option value="' + value + '"' + (String(current) === String(value) ? ' selected' : '') + '>' + label + '</option>';
+  }
+
+  function lookPanel() {
+    const s = window.DEMO.getSettings() || {};
+    const hidden = Array.isArray(s.hidden_sections) ? s.hidden_sections : [];
+    const font = s.font_family || 'plex';
+    const scale = String(s.font_scale || '1');
+    return '<div class="panel"><h2>الشكل والعرض</h2>' +
+      '<p class="small muted">الخط وحجم الكتابة، وإخفاء الشاشات اللي مش بتستخدمها من القائمة، وشكل أكواد الطلاب وأرقام الفواتير.</p>' +
+      '<form id="look-form" class="form-grid">' +
+      '<div class="field"><label>الخط</label><select name="font_family">' +
+        opt('plex', 'خط عربي حديث (الافتراضي)', font) + opt('system', 'خط الجهاز', font) + opt('serif', 'خط نسخي رسمي', font) + '</select></div>' +
+      '<div class="field"><label>حجم الكتابة</label><select name="font_scale">' +
+        opt('0.9', 'صغير', scale) + opt('1', 'عادي', scale) + opt('1.1', 'كبير', scale) + '</select></div>' +
+      '<div class="field span-2"><label>شاشات مخفية من القائمة</label><div class="check-grid">' +
+        HIDEABLE.map(function (x) {
+          return '<label class="check-row"><input type="checkbox" name="hide_' + x[0] + '"' + (hidden.indexOf(x[0]) >= 0 ? ' checked' : '') +
+            '><span class="check-body"><strong>' + x[1] + '</strong></span></label>';
+        }).join('') +
+      '</div><p class="small muted">الإخفاء من القائمة بس — البيانات والصلاحيات زي ما هي.</p></div>' +
+      '<div class="field"><label>بادئة كود الطالب</label><input name="code_prefix" dir="ltr" maxlength="6" value="' + esc(s.code_prefix || 'S') + '"></div>' +
+      '<div class="field"><label>بادئة رقم الفاتورة</label><input name="invoice_prefix" dir="ltr" maxlength="8" value="' + esc(s.invoice_prefix || 'INV-') + '"></div>' +
+      '<div class="form-actions"><button class="btn btn-primary" type="submit">حفظ الشكل</button>' +
+      '<span class="small muted" style="align-self:center">البادئة بتأثر على الأكواد الجديدة بس.</span></div>' +
+      '</form></div>';
+  }
+
+  function applyPrefs() {
+    const s = window.DEMO.getSettings() || {};
+    const root = document.documentElement;
+    root.setAttribute('data-font', s.font_family || 'plex');
+    root.setAttribute('data-scale', String(s.font_scale || '1'));
+    const hidden = Array.isArray(s.hidden_sections) ? s.hidden_sections : [];
+    document.querySelectorAll('.nav-btn[data-page]').forEach(function (b) {
+      b.style.display = hidden.indexOf(b.dataset.page) >= 0 ? 'none' : '';
+    });
+  }
+
+  document.addEventListener('submit', async function (e) {
+    const form = e.target;
+    if (!form || form.id !== 'look-form') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fd = new FormData(form);
+    const hidden = HIDEABLE.map(function (x) { return x[0]; }).filter(function (id) { return !!fd.get('hide_' + id); });
+    try {
+      await window.DEMO.saveSettings({
+        font_family: String(fd.get('font_family') || 'plex'),
+        font_scale: String(fd.get('font_scale') || '1'),
+        hidden_sections: hidden,
+        code_prefix: String(fd.get('code_prefix') || 'S').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6) || 'S',
+        invoice_prefix: String(fd.get('invoice_prefix') || 'INV-').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 8) || 'INV-',
+      });
+      applyPrefs();
+      toast('تم حفظ الشكل.');
+      await renderPage();
+    } catch (err) { toast(err.message, true); }
+  }, true);
+
   const _settingsPage = settingsPage;
   settingsPage = async function () {
     const html = await _settingsPage();
     if (!state.user || state.user.role !== 'owner') return html;
-    return html + waPanel();
+    return html + lookPanel() + waPanel();
   };
 
   const _renderPage = renderPage;
   renderPage = async function () {
     await _renderPage();
+    try { applyPrefs(); } catch (e) {}
     try { if (state.page === 'settings' && state.user && state.user.role === 'owner') await loadWa(); } catch (e) {}
   };
 

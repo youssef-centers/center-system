@@ -837,7 +837,7 @@ function createEngine(DB, sessionId, hooks) {
       DB.invoices.forEach((i) => { const m = /^INV-(\d+)$/.exec(i.number || ''); if (m) max = Math.max(max, Number(m[1])); });
       const enr = grp ? DB.enrollments.find((e) => e.student_id === st.id && e.group_id === grp.id) : null;
       const inv = { id: nid('invc'), center_id: DB.me.center.center_code, enrollment_id: enr ? enr.enrollment_id : null,
-        number: 'INV-' + String(max + 1).padStart(4, '0'), period_key: todayISO().slice(0, 7),
+        number: hooks.invoiceNumber(max + 1), period_key: todayISO().slice(0, 7),
         period_label: String(body.period_label || '').trim(), due_date: body.due_date || todayISO(), amount: total,
         created_at: new Date().toISOString(), student_id: st.id, student_name: st.name, student_code: st.code,
         group_name: grp ? grp.name : 'رسوم عامة', items: items, note: String(body.note || '').trim(), issued_by: actorName() };
@@ -937,7 +937,7 @@ function createEngine(DB, sessionId, hooks) {
       canManage();
       const s = {
         id: nid('stu'), center_id: DB.me.center.center_code,
-        code: 'S' + String(DB.students.length + 1).padStart(5, '0'),
+        code: hooks.studentCode(DB.students.length + 1),
         name: body.name, student_phone: body.student_phone || '', guardian_name: body.guardian_name,
         guardian_phone: body.guardian_phone, grade: body.grade || '', status: body.status || 'active',
         notes: body.notes || '', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
