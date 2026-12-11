@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'today-sessions-2-2026-12-11';
+const BUILD = 'backup-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -989,6 +989,32 @@ a{color:#7fb6f5}</style>
       return sendJson(res, 200, { ok: true, ...out });
     } catch (e) {
       return sendJson(res, 500, { ok: false, error: e && e.message ? e.message : 'unknown' });
+    }
+  }
+
+  if (url.pathname === '/admin/backup-verify' && req.method === 'POST') {
+    if (state !== 'ok') { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('forbidden'); }
+    try {
+      const { decryptBuffer } = await import('./core/backup.mjs');
+      const token = process.env.BACKUP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '';
+      const repo = process.env.BACKUP_REPO || 'youssef-centers/center-system';
+      const branch = process.env.BACKUP_BRANCH || 'backups';
+      const gh = async (path) => {
+        const r = await fetch('https://api.github.com' + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'center-system-backup' } });
+        return { status: r.status, json: await r.json().catch(() => null) };
+      };
+      const list = await gh(`/repos/${repo}/contents/backups?ref=${branch}`);
+      if (list.status !== 200 || !Array.isArray(list.json) || !list.json.length) {
+        return sendJson(res, 200, { ok: false, error: 'لا يوجد نسخ احتياطية في الفرع بعد.' });
+      }
+      const newest = list.json.filter((f) => f.name.endsWith('.enc')).sort((a, b) => a.name.localeCompare(b.name)).pop();
+      const one = await gh(`/repos/${repo}/contents/backups/${newest.name}?ref=${branch}`);
+      const buf = Buffer.from(String(one.json.content || '').replace(/\s/g, ''), 'base64');
+      const dump = JSON.parse(decryptBuffer(buf, process.env.BACKUP_PASSPHRASE).toString('utf8'));
+      const rows = Object.fromEntries(Object.entries(dump.tables).map(([k, v]) => [k, v.length]));
+      return sendJson(res, 200, { ok: true, file: newest.name, size: buf.length, created_at: dump.created_at, rows, files_in_branch: list.json.length });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: 'فشل التحقق من النسخة: ' + (e && e.message ? e.message : 'unknown') });
     }
   }
 
