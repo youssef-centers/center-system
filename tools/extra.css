@@ -93,4 +93,7 @@ html[data-scale="1.1"] .app-shell{zoom:1.08}
 .add-bulk{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:6px}
 .add-bulk textarea{width:100%;border:1px solid #d9e2ed;border-radius:9px;padding:9px;font:inherit;font-size:12.5px;resize:vertical}
 .add-bulk-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.add-students-dialog{margin-top:46px;max-height:calc(100vh - 142px);overflow-y:auto}
+.add-students-dialog{margin-top:44px;max-height:calc(100vh - 140px);display:flex;flex-direction:column;overflow:hidden}
+.add-students-dialog h2{flex:none}
+.add-students-dialog .add-body{flex:1 1 auto;overflow-y:auto;padding-inline-end:4px}
+.add-students-dialog .modal-foot{flex:none;position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
