@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'makeups-2026-12-12';
+const BUILD = 'exams-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,6 +768,79 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
+  }
+
+  /* ---- multiple-choice exams that grade themselves ---- */
+  if (p === '/api/exams' || /^\/api\/exams\/[^/]+(\/submit)?$/.test(p)) {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية إدارة الامتحانات.' });
+    const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
+    const studentOf = (id) => (doc.students || []).find((x) => x.id === id) || {};
+    const mine = (g) => user.role !== 'teacher' || g.teacher_id === user.id;
+    doc.exams = doc.exams || [];
+    const summary = (x) => ({ id: x.id, group_id: x.group_id, group_name: groupOf(x.group_id).name || '',
+      title: x.title, month: x.month, questions: (x.questions || []).length, created_at: x.created_at });
+
+    if (p === '/api/exams' && method === 'GET') {
+      const gid = url.searchParams.get('group_id') || '';
+      const list = doc.exams.filter((x) => (!gid || x.group_id === gid) && mine(groupOf(x.group_id))).map(summary);
+      return sendJson(res, 200, { exams: list,
+        groups: (doc.groups || []).filter((g) => g.active !== 0 && mine(g)).map((g) => ({ id: g.id, name: g.name })),
+        students: (doc.students || []).filter((x) => x.status !== 'archived').map((x) => ({ id: x.id, name: x.name, code: x.code })) });
+    }
+
+    if (p === '/api/exams' && method === 'POST') {
+      const g = groupOf(body.group_id);
+      if (!g.id) return sendJson(res, 400, { error: 'اختر المجموعة أولًا.' });
+      const title = String(body.title || '').trim();
+      if (!title) return sendJson(res, 400, { error: 'اكتب اسم الامتحان.' });
+      const month = String(body.month || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(month)) return sendJson(res, 400, { error: 'اختر شهر الامتحان.' });
+      const raw = Array.isArray(body.questions) ? body.questions : [];
+      const questions = [];
+      for (const q of raw) {
+        const text = String((q && q.text) || '').trim();
+        const choices = (Array.isArray(q && q.choices) ? q.choices : []).map((c) => String(c == null ? '' : c).trim());
+        const answer = Number(q && q.answer);
+        if (!text) return sendJson(res, 400, { error: 'كل سؤال لازم يكون له نص.' });
+        if (choices.length < 2) return sendJson(res, 400, { error: 'كل سؤال لازم يكون له اختيارين على الأقل.' });
+        if (!(answer >= 1 && answer <= choices.length)) return sendJson(res, 400, { error: 'حدد الاختيار الصح لكل سؤال.' });
+        questions.push({ text, choices, answer: answer - 1 });
+      }
+      if (!questions.length) return sendJson(res, 400, { error: 'ضيف سؤال واحد على الأقل.' });
+      const exam = { id: 'exm-' + Math.random().toString(36).slice(2, 10), group_id: g.id, title, month,
+        questions, created_at: new Date().toISOString(), created_by: user.name || user.username || '' };
+      doc.exams.push(exam);
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, summary(exam));
+    }
+
+    const m = /^\/api\/exams\/([^/]+)(\/submit)?$/.exec(p);
+    if (m) {
+      const exam = doc.exams.find((x) => x.id === m[1]);
+      if (!exam) return sendJson(res, 404, { error: 'الامتحان غير موجود.' });
+      if (m[2] && method === 'POST') {
+        const st = studentOf(body.student_id);
+        if (!st.id) return sendJson(res, 400, { error: 'اختر الطالب أولًا.' });
+        const answers = (Array.isArray(body.answers) ? body.answers : []).map((a) => (a === null || a === '' || a === undefined ? -1 : Number(a) - 1));
+        let correct = 0;
+        exam.questions.forEach((q, i) => { if (answers[i] === q.answer) correct += 1; });
+        const max = exam.questions.length;
+        doc.grades = doc.grades || [];
+        const existing = doc.grades.find((x) => x.student_id === st.id && x.group_id === exam.group_id
+          && x.exam_month === exam.month && x.exam_title === exam.title);
+        if (existing) { existing.score = correct; existing.max_score = max; existing.entered_by_name = user.name || ''; }
+        else doc.grades.push({ id: 'grd-' + Math.random().toString(36).slice(2, 10), student_id: st.id, group_id: exam.group_id,
+          exam_month: exam.month, exam_title: exam.title, score: correct, max_score: max,
+          entered_by_name: user.name || '', created_at: new Date().toISOString() });
+        await store.saveCenter(center.id, doc);
+        return sendJson(res, 200, { ok: true, student_id: st.id, student_name: st.name || '', correct, wrong: max - correct, max,
+          percentage: max ? Math.round((correct * 1000) / max) / 10 : null, exam_title: exam.title, month: exam.month });
+      }
+      if (method === 'GET') {
+        return sendJson(res, 200, Object.assign(summary(exam), {
+          questions: exam.questions.map((q) => ({ text: q.text, choices: q.choices })) }));
+      }
+    }
   }
 
   /* ---- make-up and one-to-one sessions, booked with a time ---- */

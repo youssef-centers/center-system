@@ -342,6 +342,23 @@ try {
   const mkDone = await A('/api/makeups/' + mkBook.data.id, { method: 'PUT', body: { status: 'done' } });
   check('a booked session can be marked done', mkDone.status === 200 && mkDone.data.status === 'done', mkDone.data);
 
+  /* ---- multiple-choice exams that grade themselves ---- */
+  const exm = await A('/api/exams', { method: 'POST', body: { group_id: boardGroup.data.id, title: 'امتحان اختيار', month: todayIso.slice(0, 7),
+    questions: [{ text: '٢+٢؟', choices: ['3', '4', '5'], answer: 2 }, { text: 'عاصمة مصر؟', choices: ['القاهرة', 'أسوان'], answer: 1 }] } });
+  check('a multiple-choice exam can be saved', exm.status === 200 && exm.data.questions === 2, exm.data);
+  const exmBad = await A('/api/exams', { method: 'POST', body: { group_id: boardGroup.data.id, title: 'ناقص', month: todayIso.slice(0, 7), questions: [{ text: 'س', choices: ['1'], answer: 1 }] } });
+  check('a question with one choice is refused', exmBad.status === 400, exmBad.data);
+  const exmList = await A('/api/exams');
+  check('the exam shows in the list', (exmList.data.exams || []).some((x) => x.id === exm.data.id), exmList.data.exams);
+  const exmTake = await A('/api/exams/' + exm.data.id);
+  check('taking the exam does not hand out the answers', exmTake.status === 200 && exmTake.data.questions.length === 2 && exmTake.data.questions[0].answer === undefined, exmTake.data && exmTake.data.questions && exmTake.data.questions[0]);
+  const exmGrade = await A('/api/exams/' + exm.data.id + '/submit', { method: 'POST', body: { student_id: boardStudent.data.id, answers: [2, 1] } });
+  check('the exam grades itself', exmGrade.status === 200 && exmGrade.data.correct === 2 && exmGrade.data.max === 2 && exmGrade.data.percentage === 100, exmGrade.data);
+  const exmHalf = await A('/api/exams/' + exm.data.id + '/submit', { method: 'POST', body: { student_id: streakStudent.data.id, answers: [2, 2] } });
+  check('a half-right paper scores half', exmHalf.status === 200 && exmHalf.data.correct === 1 && exmHalf.data.percentage === 50, exmHalf.data);
+  const exmGrades = await A('/api/grades?group_id=' + encodeURIComponent(boardGroup.data.id) + '&month=' + todayIso.slice(0, 7));
+  check('the score lands in the grade record', (exmGrades.data.grades || []).some((g) => g.student_id === boardStudent.data.id && g.score === 2 && g.max_score === 2), exmGrades.data && exmGrades.data.grades);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);
