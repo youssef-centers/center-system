@@ -23,18 +23,6 @@
   });
 
 
-/* The brand block always comes from the centre's own settings. Signed out there is
-   no centre yet, so it shows the product mark instead of a made-up centre name. */
-window.brandInitials = function () {
-  const s = (window.DEMO && window.DEMO.getSettings && window.DEMO.getSettings()) || {};
-  const name = String(s.center_name || (window.state && window.state.center && window.state.center.name) || '').trim();
-  if (!name) {
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:58%;height:58%"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V9.5l6.5-4 6.5 4v11"/><path d="M9.5 20.5v-5h5v5"/></svg>';
-  }
-  const parts = name.split(/\s+/).filter(Boolean).slice(0, 2);
-  return parts.map((w) => w[0]).join('');
-};
-
   const PAGE_ICON = {
     dashboard: 'dashboard', students: 'students', student: 'students', groups: 'groups',
     attendance: 'attendance', grades: 'reports', 'my-grades': 'trend', finance: 'finance',
