@@ -25,6 +25,38 @@ CREATE TABLE IF NOT EXISTS logins (
   user_id text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at);
+CREATE TABLE IF NOT EXISTS report_links (
+  token text PRIMARY KEY,
+  center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+  student_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  revoked boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS report_links_student_idx ON report_links (center_id, student_id);
+CREATE TABLE IF NOT EXISTS wa_queue (
+  id bigserial PRIMARY KEY,
+  center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+  kind text NOT NULL,
+  to_phone text NOT NULL,
+  student_name text,
+  body text NOT NULL,
+  status text NOT NULL DEFAULT 'pending',
+  mode text NOT NULL DEFAULT 'dry',
+  payload jsonb,
+  attempts integer NOT NULL DEFAULT 0,
+  last_error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  processed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS wa_queue_status_idx ON wa_queue (status, created_at);
+`;
+
+// Added after the first release: every centre carries a plan and an expiry.
+// A NULL expiry means unlimited (the platform owner's own centre).
+const MIGRATIONS = `
+ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan text;
+ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan_expires_at timestamptz;
+ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan_note text;
 `;
 
 export async function openStore(opts = {}) {
@@ -54,12 +86,15 @@ export async function openStore(opts = {}) {
     }
     q = async (sql, params) => {
       const r = await db.query(sql, params);
-      return { rows: r.rows };
+      return { rows: r.rows, rowCount: typeof r.affectedRows === 'number' ? r.affectedRows : r.rows.length };
     };
     close = () => db.close();
   }
 
   for (const stmt of SCHEMA.split(';')) {
+    if (stmt.trim()) await q(stmt);
+  }
+  for (const stmt of MIGRATIONS.split(';')) {
     if (stmt.trim()) await q(stmt);
   }
 
@@ -91,10 +126,18 @@ export async function openStore(opts = {}) {
       ]);
     },
     async listCenters() {
-      const r = await q(`SELECT c.id, c.code, c.name, c.created_at,
+      const r = await q(`SELECT c.id, c.code, c.name, c.created_at, c.plan, c.plan_expires_at,
         (SELECT count(*) FROM logins l WHERE l.center_id = c.id) AS users
         FROM centers c ORDER BY c.created_at DESC`);
       return r.rows;
+    },
+    async getPlan(centerId) {
+      const r = await q('SELECT plan, plan_expires_at, plan_note FROM centers WHERE id = $1', [centerId]);
+      return r.rows[0] || null;
+    },
+    async setPlan(centerId, { plan, expiresAt, note }) {
+      await q('UPDATE centers SET plan = $2, plan_expires_at = $3, plan_note = $4 WHERE id = $1',
+        [centerId, plan || null, expiresAt || null, note || null]);
     },
     async createSession(centerId, userId, days = 30) {
       const token = `sess_${randomUUID().replace(/-/g, '')}${randomUUID().replace(/-/g, '')}`;
@@ -130,6 +173,58 @@ export async function openStore(opts = {}) {
         await q(`INSERT INTO logins (username, center_id, user_id) VALUES ($1, $2, $3)
           ON CONFLICT (username) DO NOTHING`, [String(u.username).toLowerCase(), centerId, u.id]);
       }
+    },
+    /* ---- report card links (one live link per student) ---- */
+    async ensureReportLink(centerId, studentId) {
+      const found = await q(`SELECT token FROM report_links
+        WHERE center_id = $1 AND student_id = $2 AND revoked = false
+        ORDER BY created_at DESC LIMIT 1`, [centerId, studentId]);
+      if (found.rows.length) return found.rows[0].token;
+      const token = `rc_${randomUUID().replace(/-/g, '')}${randomUUID().replace(/-/g, '').slice(0, 8)}`;
+      await q('INSERT INTO report_links (token, center_id, student_id) VALUES ($1, $2, $3)', [token, centerId, studentId]);
+      return token;
+    },
+    async getReportLink(token) {
+      if (!token) return null;
+      const r = await q('SELECT token, center_id, student_id, created_at FROM report_links WHERE token = $1 AND revoked = false', [token]);
+      return r.rows[0] || null;
+    },
+    async revokeReportLinks(centerId, studentId) {
+      const r = await q('UPDATE report_links SET revoked = true WHERE center_id = $1 AND student_id = $2 AND revoked = false', [centerId, studentId]);
+      return r.rowCount || 0;
+    },
+
+    /* ---- WhatsApp outbox ---- */
+    async enqueueWa({ centerId, kind, toPhone, studentName, body, payload }) {
+      const r = await q(`INSERT INTO wa_queue (center_id, kind, to_phone, student_name, body, payload)
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING id`,
+      [centerId, kind, String(toPhone), studentName || '', body, JSON.stringify(payload || {})]);
+      return r.rows[0].id;
+    },
+    async waDuplicate(centerId, kind, toPhone, body) {
+      const r = await q(`SELECT 1 FROM wa_queue WHERE center_id = $1 AND kind = $2 AND to_phone = $3
+        AND body = $4 AND created_at > now() - interval '2 days' LIMIT 1`, [centerId, kind, String(toPhone), body]);
+      return r.rows.length > 0;
+    },
+    async takeWa(limit = 20) {
+      const r = await q(`SELECT id, center_id, kind, to_phone, student_name, body, payload, attempts
+        FROM wa_queue WHERE status = 'pending' ORDER BY created_at LIMIT $1`, [limit]);
+      return r.rows;
+    },
+    async finishWa(id, { status, mode, error }) {
+      await q(`UPDATE wa_queue SET status = $2, mode = $3, last_error = $4, attempts = attempts + 1,
+        processed_at = now() WHERE id = $1`, [id, status, mode || 'dry', error || null]);
+    },
+    async waLog(centerId, limit = 30) {
+      const r = await q(`SELECT id, kind, to_phone, student_name, body, status, mode, last_error, created_at
+        FROM wa_queue WHERE center_id = $1 ORDER BY created_at DESC LIMIT $2`, [centerId, limit]);
+      return r.rows;
+    },
+    async waCounts(centerId) {
+      const r = await q(`SELECT status, count(*)::int AS n FROM wa_queue WHERE center_id = $1 GROUP BY status`, [centerId]);
+      const out = { pending: 0, dry: 0, sent: 0, failed: 0 };
+      for (const row of r.rows) out[row.status] = Number(row.n);
+      return out;
     },
     async close() { await close(); },
   };

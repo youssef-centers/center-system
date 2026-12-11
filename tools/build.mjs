@@ -278,6 +278,19 @@ const OVERRIDES = `<script>
 must(work.includes('</body>'), 'body end');
 work = work.replace('</body>', OVERRIDES + '</body>');
 
+/* ---------------- 4. per-centre manifest + report/excel/whatsapp screens ---------------- */
+const manifestTag = /<link[^>]+rel="manifest"[^>]*>/;
+must(manifestTag.test(work), 'manifest link');
+const manifestData = /rel="manifest" href="data:application\/manifest\+json;charset=utf-8,([^"]+)"/.exec(work);
+must(manifestData, 'manifest payload');
+const manifestJson = decodeURIComponent(manifestData[1]);
+JSON.parse(manifestJson);
+fs.writeFileSync('/downloads/center-system/public/manifest-base.json', manifestJson);
+work = work.replace(manifestTag, '<link rel="manifest" href="/manifest.webmanifest">');
+
+const ADDITIONS = fs.readFileSync('/downloads/center-system/tools/client-additions.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + ADDITIONS + '\n</script>\n</body>');
+
 fs.writeFileSync('/downloads/center-system/public/index.html', work);
 console.log('engine.js bytes:', engine.length);
 console.log('index.html bytes:', work.length);
