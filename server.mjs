@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'blocks-renewals2-2026-12-11';
+const BUILD = 'today-board-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,6 +768,78 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
+  }
+
+  /* ---- the secretary's board: what needs a hand today ---- */
+  if (p === '/api/today-board' && method === 'GET') {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض لوحة اليوم.' });
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+    const mine = (g) => user.role !== 'teacher' || g.teacher_id === user.id;
+    const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
+    const studentOf = (id) => (doc.students || []).find((x) => x.id === id) || {};
+    const activeEnr = (id) => (doc.enrollments || []).filter((e) => e.student_id === id && e.status !== 'dropped');
+
+    const absences = (doc.attendanceRows || [])
+      .filter((a) => a.session_date === today && a.status === 'absent')
+      .map((a) => {
+        const st = studentOf(a.student_id);
+        const en = activeEnr(a.student_id).find((e) => (groupOf(e.group_id).name || '') === a.group_name) || {};
+        return { student_id: a.student_id, code: st.code || '', name: st.name || '', group_id: en.group_id || '',
+          group_name: a.group_name || '', guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '' };
+      })
+      .filter((r) => !r.group_id || mine(groupOf(r.group_id)));
+
+    const owedBy = {};
+    (doc.invoices || []).forEach((inv) => {
+      if (inv.voided_at) return;
+      const bal = Number(inv.amount || 0) - Number(inv.paid || 0);
+      if (!(bal > 0)) return;
+      const row = owedBy[inv.student_id] || (owedBy[inv.student_id] = { balance: 0, invoices: 0 });
+      row.balance += bal;
+      row.invoices += 1;
+    });
+    const dues = Object.keys(owedBy)
+      .map((sid) => {
+        const st = studentOf(sid);
+        return { student_id: sid, code: st.code || '', name: st.name || '', guardian_phone: st.guardian_phone || '',
+          balance: owedBy[sid].balance, invoices: owedBy[sid].invoices };
+      })
+      .filter((r) => {
+        if (user.role !== 'teacher') return true;
+        return activeEnr(r.student_id).some((e) => mine(groupOf(e.group_id)));
+      })
+      .sort((a, b) => b.balance - a.balance);
+
+    // A make-up is owed for every absence in the last three weeks that has no
+    // booked make-up session yet.
+    const booked = {};
+    (doc.makeups || []).forEach((m) => {
+      if (m.status === 'cancelled') return;
+      booked[m.student_id + '|' + m.group_id + '|' + m.absence_date] = 1;
+    });
+    const owedMakeup = {};
+    (doc.attendanceRows || []).forEach((a) => {
+      if (a.status !== 'absent') return;
+      const d = String(a.session_date).slice(0, 10);
+      if (d > today || days(d, today) > 21) return;
+      const en = activeEnr(a.student_id).find((e) => (groupOf(e.group_id).name || '') === a.group_name);
+      if (!en || !mine(groupOf(en.group_id))) return;
+      if (booked[a.student_id + '|' + en.group_id + '|' + d]) return;
+      const key = a.student_id + '|' + en.group_id;
+      const row = owedMakeup[key] || (owedMakeup[key] = { student_id: a.student_id, group_id: en.group_id, group_name: a.group_name || '', absences: 0, last_absent: d });
+      row.absences += 1;
+      if (d > row.last_absent) row.last_absent = d;
+    });
+    const makeups = Object.keys(owedMakeup).map((k) => {
+      const r = owedMakeup[k];
+      const st = studentOf(r.student_id);
+      return Object.assign({ code: st.code || '', name: st.name || '', guardian_phone: st.guardian_phone || '' }, r);
+    }).sort((a, b) => b.absences - a.absences || String(b.last_absent).localeCompare(String(a.last_absent)));
+
+    return sendJson(res, 200, { date: today, absences, dues, makeups,
+      counts: { absences: absences.length, dues: dues.length, makeups: makeups.length,
+        dues_total: Math.round(dues.reduce((a, r) => a + r.balance, 0)) } });
   }
 
   /* ---- adding students straight into a group ---- */

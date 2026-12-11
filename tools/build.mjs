@@ -327,6 +327,9 @@ work = work.replace('</body>', '<script>\n' + TODAY_PANEL + '\n</script>\n</body
 const LEADS_PAGE = fs.readFileSync('/downloads/center-system/tools/leads-page.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + LEADS_PAGE + '\n</script>\n</body>');
 
+const TODAY_BOARD = fs.readFileSync('/downloads/center-system/tools/today-board.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + TODAY_BOARD + '\n</script>\n</body>');
+
 const RENEWALS_PANEL = fs.readFileSync('/downloads/center-system/tools/renewals-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + RENEWALS_PANEL + '\n</script>\n</body>');
 
