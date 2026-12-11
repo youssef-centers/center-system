@@ -330,6 +330,9 @@ work = work.replace('</body>', '<script>\n' + LEADS_PAGE + '\n</script>\n</body>
 const RENEWALS_PANEL = fs.readFileSync('/downloads/center-system/tools/renewals-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + RENEWALS_PANEL + '\n</script>\n</body>');
 
+const STATEMENT_BUTTON = fs.readFileSync('/downloads/center-system/tools/statement-button.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + STATEMENT_BUTTON + '\n</script>\n</body>');
+
 /* ---------------- 5. split the bundle so the shell paints first ---------------- */
 // something on screen before the app script runs
 work = work.replace('<div id="app"></div>',

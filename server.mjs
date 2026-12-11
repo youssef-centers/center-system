@@ -10,6 +10,7 @@ import { createHmac } from 'node:crypto';
 import { hashPassword, verifyPassword, newSessionToken, newCenterCode, newId, newPassword } from './core/auth.mjs';
 import { openStore } from './core/store.mjs';
 import { reportModel, renderReportPage, renderReportMissing, monthLabel } from './core/report.mjs';
+import { statementModel, renderStatementPage, renderStatementMissing } from './core/statement.mjs';
 import { studentsSheet, invoicesSheet, paymentsSheet, attendanceSheet, toXlsxBuffer, importTable } from './core/sheets.mjs';
 import { parseTable } from './core/xlsx.mjs';
 import { waConfig, waReady, sendTemplate, normalizePhone, renderBody, WA_TEMPLATES } from './core/wa.mjs';
@@ -18,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'renewals-2026-12-11';
+const BUILD = 'statement-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -832,7 +833,7 @@ async function handleApi(req, res, url) {
       return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية الوصول إلى هذه الشاشة.' });
     }
     const token = await store.ensureReportLink(center.id, studentId);
-    return sendJson(res, 200, { token, url: `${requestOrigin(req)}/r/${token}` });
+    return sendJson(res, 200, { token, url: `${requestOrigin(req)}/r/${token}`, statementUrl: `${requestOrigin(req)}/s/${token}` });
   }
   if (p === '/api/report-link/revoke' && method === 'POST') {
     if (user.role !== 'owner' && user.role !== 'secretary') {
@@ -1338,6 +1339,35 @@ async function serveReport(req, res, url) {
   res.end(renderReportPage(model, { design: url.searchParams.get('design') || 'c' }));
 }
 
+async function serveStatement(req, res, url) {
+  const token = url.pathname.replace(/^\/s\//, '').replace(/\/+$/, '');
+  const missing = (reason) => {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderStatementMissing(reason));
+  };
+  if (!token) return missing();
+  if (!store) {
+    await Promise.race([storeReady, new Promise((r) => setTimeout(r, 8000))]);
+    if (!store) {
+      res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(renderStatementMissing('الخدمة بتجهّز، جرّب تحديث الصفحة بعد لحظات.'));
+    }
+  }
+  const link = await store.getReportLink(token);
+  if (!link) return missing();
+  const center = await store.getCenterById(link.center_id);
+  if (!center) return missing();
+  const model = statementModel(center.data, link.student_id);
+  if (!model) return missing();
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+  });
+  res.end(renderStatementPage(model));
+}
+
 /* ------------------------------------------------- per-centre app manifest */
 let baseManifest = null;
 async function manifestBase() {
@@ -1423,6 +1453,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store, build: BUILD });
     if (url.pathname === '/manifest.webmanifest') return await serveManifest(req, res);
     if (url.pathname.startsWith('/r/')) return await serveReport(req, res, url);
+    if (url.pathname.startsWith('/s/')) return await serveStatement(req, res, url);
     return await serveStatic(req, res, url);
   } catch (err) {
     console.error('request failed', err);
