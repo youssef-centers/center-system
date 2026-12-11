@@ -1,0 +1,284 @@
+// Builds the server-backed app from the v1.13 single-file demo:
+//  - core/engine.js   : the demo's API logic, wrapped in a factory (server side)
+//  - public/index.html: the same UI, with the fake backend replaced by fetch() to /api
+import fs from 'node:fs';
+
+import { existsSync } from 'node:fs';
+const LOCAL = '/downloads/center-system/tools/source-v1.13.html';
+const SRC = existsSync(LOCAL) ? LOCAL : '/downloads/v1.13.html';
+const src = fs.readFileSync(SRC, 'utf8');
+let work = src;
+
+function must(cond, msg) {
+  if (!cond) throw new Error('build failed: ' + msg);
+}
+
+/* ---------------- 1. engine ---------------- */
+const engineStart = work.indexOf('/* Demo API: serves the recorded data');
+must(engineStart > 0, 'engine start');
+const exportAt = work.indexOf('  window.DEMO = Object.assign(', engineStart);
+must(exportAt > engineStart, 'engine export');
+const engineEnd = work.indexOf('})();', exportAt) + '})();'.length;
+let block = work.slice(engineStart, engineEnd);
+
+const headOld = `/* Demo API: serves the recorded data in fixtures.js and keeps in-page changes in memory. */
+(function () {
+  const DB = window.DEMO_DB;`;
+must(block.includes(headOld), 'engine head');
+block = block.replace(headOld, '');
+
+// --- auth block: real sessions and password hashing come from the server layer
+const authStart = block.indexOf('  // ---------- demo session, ready-made accounts and role permissions');
+const authEnd = block.indexOf('  const myGroups = (u) =>');
+must(authStart > 0 && authEnd > authStart, 'auth block');
+const AUTH_BLOCK = `  // ---------- session and permissions (the server owns login and password hashing)
+  const PASSWORDS = {};
+  const passwordFor = () => null;
+  const userById = (id) => DB.users.find((u) => u.id === id) || null;
+  const currentUser = () => (sessionId ? userById(sessionId) : null);
+  const actorName = () => (currentUser() || DB.me.user).name;
+  function requireUser() {
+    const u = currentUser();
+    if (!u) { const e = new Error('يجب تسجيل الدخول أولًا.'); e.status = 401; throw e; }
+    return u;
+  }
+  const ROLE_PAGES = {
+    owner: ['dashboard', 'students', 'groups', 'attendance', 'finance', 'wallet', 'expenses', 'inventory', 'users', 'messages', 'audit', 'reports', 'settings'],
+    secretary: ['dashboard', 'students', 'groups', 'attendance', 'finance', 'wallet', 'expenses', 'inventory', 'messages'],
+    teacher: ['dashboard', 'groups', 'attendance', 'wallet', 'grades'],
+    student: ['my-grades'],
+    parent: ['parent'],
+  };
+  function requirePage(page) {
+    const u = requireUser();
+    if ((ROLE_PAGES[u.role] || []).indexOf(page) < 0)
+      throw new Error('هذا الحساب لا يملك صلاحية الوصول إلى هذه الشاشة.');
+    return u;
+  }
+  function canManage() {
+    const u = requireUser();
+    if (u.role !== 'owner' && u.role !== 'secretary')
+      throw new Error('هذا الحساب لا يملك صلاحية التعديل هنا.');
+    return u;
+  }
+`;
+block = block.slice(0, authStart) + AUTH_BLOCK + block.slice(authEnd);
+
+// --- ids must be unique across requests (each request builds a fresh engine)
+const nidOld = '  const nid = (p) => p + (++seq);';
+must(block.includes(nidOld), 'nid line');
+block = block.replace(nidOld, "  const nid = (p) => p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);");
+
+// --- demo chrome / window.DEMO export: client-only, drop it
+const chromeStart = block.indexOf('  // ---------- demo chrome:');
+must(chromeStart > 0, 'chrome block');
+block = block.slice(0, chromeStart);
+
+// --- password storage -> server hooks
+const passPatches = [
+  ['if (!u || password !== passwordFor(u)) throw new Error', 'if (!u || !hooks.checkPassword(u, password)) throw new Error'],
+  ['if (current !== passwordFor(u)) throw new Error', 'if (!hooks.checkPassword(u, current)) throw new Error'],
+  ['      PASSWORDS[u.username] = next;', '      hooks.setPassword(u, next);'],
+  ['      if (body.password) PASSWORDS[u.username] = String(body.password);', '      if (body.password) hooks.setPassword(u, String(body.password));'],
+  ['      if (pwChanged) PASSWORDS[u.username] = String(body.password);', '      if (pwChanged) hooks.setPassword(u, String(body.password));'],
+  ['if (target.id === me.id && String(body.current_password || \'\') !== passwordFor(me))', 'if (target.id === me.id && !hooks.checkPassword(me, String(body.current_password || \'\')))'],
+  ['if (next === passwordFor(target)) throw new Error', 'if (hooks.checkPassword(target, next)) throw new Error'],
+  ['      PASSWORDS[target.username] = next;', '      hooks.setPassword(target, next);'],
+  ['      if (created) PASSWORDS[u.username] = pw;', '      if (created) hooks.setPassword(u, pw);'],
+];
+for (const [from, to] of passPatches) {
+  must(block.includes(from), 'password patch: ' + from.slice(0, 50));
+  block = block.replace(from, to);
+}
+
+// --- demo seeding: never run it against a real centre
+const seedPatches = [
+  ['  seedWallet();\n', ''],
+  ['  restore();\n', ''],
+  ['  seedStudentAccount();\n', ''],
+  ['if (!Array.isArray(DB.grades)) DB.grades = seedGrades();', 'if (!Array.isArray(DB.grades)) DB.grades = [];'],
+];
+for (const [from, to] of seedPatches) {
+  must(block.includes(from), 'seed patch: ' + from.slice(0, 40));
+  block = block.replace(from, to);
+}
+
+const engine =
+  '// Generated by tools/build.mjs from the v1.13 single-file app. Do not edit by hand.\n' +
+  "'use strict';\n\n" +
+  'function createEngine(DB, sessionId, hooks) {\n' +
+  block +
+  '\n  return { api: api, entityLabels: ENTITY_LABELS, migrate: migrateDB };\n' +
+  '}\n\nmodule.exports = { createEngine };\n';
+fs.writeFileSync('/downloads/center-system/core/engine.cjs', engine);
+
+/* ---------------- 2. client shim ---------------- */
+const labelsStart = block.indexOf('  const ENTITY_LABELS = {');
+const labelsEnd = block.indexOf('};', labelsStart) + 2;
+must(labelsStart > 0 && labelsEnd > labelsStart + 2, 'entity labels');
+const entityLabels = block.slice(labelsStart, labelsEnd).replace(/^ {2}/gm, '');
+
+const SHIM = `<script>
+/* Server-backed API: same calls the app always made, now over HTTP. */
+window.DEMO = (function () {
+  let settings = {};
+  async function api(path, opts) {
+    opts = opts || {};
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: opts.body,
+      credentials: 'same-origin',
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) {
+      const err = new Error((data && data.error) || 'تعذر تنفيذ الطلب. جرّب تاني.');
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  ${entityLabels}
+  return {
+    api: api,
+    entityLabels: ENTITY_LABELS,
+    hasStorage: true,
+    getSettings: function () { return settings; },
+    centerName: function () { return settings.center_name || 'السنتر'; },
+    loadSettings: async function () {
+      try { settings = await api('/api/settings'); } catch (e) { settings = {}; }
+      return settings;
+    },
+    saveSettings: async function (patch) {
+      settings = await api('/api/settings', { method: 'POST', body: JSON.stringify(patch) });
+      return settings;
+    },
+  };
+})();
+</script>`;
+
+// swap the demo data script + the fake backend for the shim
+const dbScriptStart = work.indexOf('<script>\nwindow.DEMO_DB = {');
+must(dbScriptStart > 0, 'demo db script');
+const dbScriptEnd = work.indexOf('</script>', dbScriptStart) + '</script>'.length;
+const backendStart = work.indexOf('<script>', dbScriptEnd);
+const backendEnd = work.indexOf('</script>', work.indexOf('})();', exportAt)) + '</script>'.length;
+must(backendStart > dbScriptEnd && work.slice(dbScriptEnd, backendStart).trim() === '', 'script order');
+work = work.slice(0, dbScriptStart) + SHIM + work.slice(backendEnd);
+
+// banner text + titles
+work = work.replace("? 'نسخة تجريبية — البيانات محفوظة على المتصفح'", "? 'نظام إدارة السنتر — البيانات محفوظة على السيرفر'");
+work = work.replace(": 'نسخة تجريبية — البيانات وهمية والتغييرات مؤقتة';", ": 'نظام إدارة السنتر';");
+work = work.split('سنتر الدحيح').join('نظام إدارة السنتر');
+work = work.replace('نسخة تجريبية 1.13 · البيانات محفوظة على هذا المتصفح', 'نظام السنتر · البيانات محفوظة على السيرفر');
+work = work.replace('<title>تجربة برنامج السنتر</title>', '<title>نظام إدارة السنتر</title>');
+
+/* ---------------- 3. client overrides: settings, register screen ---------------- */
+const OVERRIDES = `<script>
+/* Server-mode additions: settings load, centre sign-up screen. */
+(function () {
+  const _renderLogin = renderLogin;
+  renderLogin = function () {
+    _renderLogin();
+    const card = document.querySelector('.login-card');
+    if (card && !card.querySelector('#goto-register')) {
+      card.insertAdjacentHTML('beforeend',
+        '<p class="small muted" style="margin-top:16px;text-align:center">ما عندكش حساب؟ ' +
+        '<a href="#" id="goto-register" style="font-weight:700">اعمل حساب سنتر جديد</a></p>');
+      document.getElementById('goto-register').addEventListener('click', function (e) {
+        e.preventDefault();
+        renderRegister();
+      });
+    }
+  };
+
+  window.renderRegister = function () {
+    document.getElementById('app').innerHTML =
+      '<div class="login-shell"><section class="login-visual">' + brandMark() +
+      '<h1>ابدأ سنترك<br>في دقيقة.</h1><p>اعمل حساب سنترك، وادخل بيه من أي جهاز. بيانات سنترك بتتحفظ على السيرفر ومحدش تاني بيشوفها.</p></section>' +
+      '<section class="login-panel"><form class="login-card" id="register-form">' + brandMark('margin-bottom:22px') +
+      '<h2>حساب سنتر جديد</h2><p>اكتب بيانات السنتر وحساب المدير.</p>' +
+      '<div class="field"><label for="r-center-name">اسم السنتر</label><input id="r-center-name" name="center_name" required placeholder="مثال: سنتر النخبة" autofocus></div>' +
+      '<div class="field"><label for="r-owner-name">اسمك</label><input id="r-owner-name" name="owner_name" required placeholder="اسم مدير السنتر"></div>' +
+      '<div class="field"><label for="r-phone">رقم الموبايل (اختياري)</label><input id="r-phone" name="phone" inputmode="tel" placeholder="01xxxxxxxxx"></div>' +
+      '<div class="field"><label for="r-username">اسم المستخدم</label><input id="r-username" name="username" required autocomplete="username" placeholder="حروف إنجليزي وأرقام" dir="ltr"></div>' +
+      '<div class="field"><label for="r-password">كلمة المرور</label><input id="r-password" name="password" type="password" required autocomplete="new-password" placeholder="8 حروف على الأقل" dir="ltr"></div>' +
+      '<div class="field"><label for="r-code">كود السنتر (اختياري)</label><input id="r-code" name="center_code" placeholder="لو سيبته فاضي هنعملك واحد" dir="ltr"></div>' +
+      '<button class="btn btn-primary" style="width:100%;margin-top:12px" type="submit">إنشاء الحساب</button>' +
+      '<p class="small muted" style="margin-top:16px;text-align:center"><a href="#" id="goto-login" style="font-weight:700">رجوع لتسجيل الدخول</a></p>' +
+      '</form></section></div>';
+    document.getElementById('goto-login').addEventListener('click', function (e) {
+      e.preventDefault();
+      renderLogin();
+    });
+  };
+
+  document.addEventListener('submit', async function (e) {
+    const f = e.target;
+    if (!f || f.id !== 'register-form') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fd = new FormData(f);
+    const payload = {
+      center_name: String(fd.get('center_name') || '').trim(),
+      owner_name: String(fd.get('owner_name') || '').trim(),
+      phone: String(fd.get('phone') || '').trim(),
+      username: String(fd.get('username') || '').trim(),
+      password: String(fd.get('password') || ''),
+      center_code: String(fd.get('center_code') || '').trim() || null,
+    };
+    try {
+      const r = await window.DEMO.api('/api/auth/register-center', { method: 'POST', body: JSON.stringify(payload) });
+      state.user = r.user; state.csrf = r.csrf_token; state.center = r.center;
+      state.page = 'dashboard';
+      await window.DEMO.loadSettings();
+      await renderPage();
+      toast('تم إنشاء حساب السنتر. أهلاً بيك.');
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }, true);
+
+  const _boot = boot;
+  boot = async function () {
+    try {
+      const me = await api('/api/auth/me');
+      state.user = me.user; state.center = me.center; state.csrf = me.csrf_token;
+      state.page = state.user.role === 'parent' ? 'parent' : (state.user.role === 'student' ? 'my-grades' : 'dashboard');
+      await window.DEMO.loadSettings();
+      await renderPage();
+    } catch (e) { renderLogin(); }
+  };
+
+  const _login = login;
+  login = async function (form) {
+    const fd = new FormData(form);
+    try {
+      const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({
+        username: fd.get('username'), password: fd.get('password'),
+        center_code: (fd.get('center_code') || '').trim() || null }) });
+      state.user = r.user; state.csrf = r.csrf_token;
+      state.page = state.user.role === 'parent' ? 'parent' : (state.user.role === 'student' ? 'my-grades' : 'dashboard');
+      const m = await api('/api/auth/me'); state.center = m.center;
+      await window.DEMO.loadSettings();
+      await renderPage();
+    } catch (e) { toast(e.message, true); }
+  };
+
+  const _logout = logout;
+  logout = async function () {
+    try { await window.DEMO.api('/api/auth/logout', { method: 'POST', body: '{}' }); } catch (e) {}
+    state.user = null; state.csrf = '';
+    renderLogin();
+  };
+})();
+</script>
+`;
+must(work.includes('</body>'), 'body end');
+work = work.replace('</body>', OVERRIDES + '</body>');
+
+fs.writeFileSync('/downloads/center-system/public/index.html', work);
+console.log('engine.js bytes:', engine.length);
+console.log('index.html bytes:', work.length);
+console.log('ok');

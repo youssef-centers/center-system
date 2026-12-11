@@ -1,0 +1,25 @@
+# Deploy on Render (free web service) + Neon (free Postgres)
+#
+# 1. Create a free Neon project (neon.tech) and copy its connection string.
+# 2. In Render: New > Blueprint, point it at this repo/folder. Render reads this file.
+# 3. Fill DATABASE_URL, PLATFORM_ADMIN_USER and PLATFORM_ADMIN_PASSWORD when prompted.
+# 4. Deploy. The app creates its tables on first boot.
+#
+# Notes:
+# - Render's free plan sleeps after ~15 minutes idle; the first visit after that
+#   takes 20-40 seconds to wake. Paid always-on starts around $7/month.
+# - Do not use Render's own free Postgres for real data: it is deleted after 30 days.
+#   Neon's free tier (0.5 GB) has no expiry.
+services:
+  - type: web
+    name: center-system
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: PLATFORM_ADMIN_USER
+        sync: false
+      - key: PLATFORM_ADMIN_PASSWORD
+        sync: false
