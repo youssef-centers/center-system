@@ -1231,6 +1231,15 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Nightly encrypted backup: does nothing unless BACKUP_ENABLED=1 and the
+// passphrase + token are present. Never throws into the request path.
+try {
+  const { startBackupSchedule } = await import('./core/backup.mjs');
+  startBackupSchedule((m) => console.log('[backup] ' + m));
+} catch (e) {
+  console.log('[backup] not started: ' + (e && e.message ? e.message : 'unknown'));
+}
+
 server.listen(PORT, () => {
   console.log(`centre system on http://localhost:${PORT}`);
   setInterval(waTick, 45000).unref();
