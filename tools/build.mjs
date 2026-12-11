@@ -327,6 +327,9 @@ work = work.replace('</body>', '<script>\n' + TODAY_PANEL + '\n</script>\n</body
 const LEADS_PAGE = fs.readFileSync('/downloads/center-system/tools/leads-page.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + LEADS_PAGE + '\n</script>\n</body>');
 
+const TV_PANEL = fs.readFileSync('/downloads/center-system/tools/tv-panel.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + TV_PANEL + '\n</script>\n</body>');
+
 const STUDENT_NOTES = fs.readFileSync('/downloads/center-system/tools/student-notes.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + STUDENT_NOTES + '\n</script>\n</body>');
 

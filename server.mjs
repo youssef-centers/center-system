@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'notes-2026-12-12';
+const BUILD = 'tv-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,6 +768,23 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
+  }
+
+  /* ---- the TV screen link and its data ---- */
+  if (p === '/api/tv-link' && method === 'POST') {
+    if (user.role !== 'owner') return sendJson(res, 403, { error: 'لينك الشاشة للمالك بس.' });
+    const token = await store.ensureTvLink(center.id);
+    const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    return sendJson(res, 200, { token, url: proto + '://' + host + '/tv/' + token });
+  }
+  const tvFeed = /^\/api\/tv\/([^/]+)$/.exec(p);
+  if (tvFeed && method === 'GET') {
+    const link = await store.getTvLink(tvFeed[1]);
+    if (!link) return sendJson(res, 404, { error: 'الشاشة مش موجودة.' });
+    const c = await store.getCenterById(link.center_id);
+    if (!c) return sendJson(res, 404, { error: 'السنتر مش موجود.' });
+    return sendJson(res, 200, tvModel(c.data));
   }
 
   /* ---- notes and a call log on every student ---- */
@@ -1735,6 +1752,88 @@ async function serveReport(req, res, url) {
   res.end(renderReportPage(model, { design: url.searchParams.get('design') || 'c' }));
 }
 
+/* ---- the centre's TV screen: who is at the top, and who is absent today ---- */
+function tvModel(doc) {
+  const today = doc.today || new Date().toISOString().slice(0, 10);
+  const studentOf = (id) => (doc.students || []).find((x) => x.id === id) || {};
+  const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
+  const byStudent = {};
+  (doc.grades || []).forEach((g) => {
+    const max = Number(g.max_score || 0);
+    if (!max) return;
+    const row = byStudent[g.student_id] || (byStudent[g.student_id] = { got: 0, total: 0, exams: 0 });
+    row.got += Number(g.score || 0);
+    row.total += max;
+    row.exams += 1;
+  });
+  const top = Object.keys(byStudent).map((sid) => {
+    const r = byStudent[sid];
+    const st = studentOf(sid);
+    return { student_id: sid, name: st.name || '', code: st.code || '', grade: st.grade || '',
+      exams: r.exams, pct: r.total ? Math.round((r.got * 1000) / r.total) / 10 : null };
+  }).filter((r) => r.pct !== null).sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name, 'ar')).slice(0, 10);
+  const absences = (doc.attendanceRows || []).filter((a) => a.session_date === today && a.status === 'absent')
+    .map((a) => {
+      const st = studentOf(a.student_id);
+      const en = (doc.enrollments || []).find((e) => e.student_id === a.student_id && (groupOf(e.group_id).name || '') === a.group_name);
+      return { name: st.name || '', code: st.code || '', group_name: a.group_name || '', group_id: en ? en.group_id : '' };
+    });
+  const center = (doc.me && doc.me.center) || {};
+  const attRows = (doc.attendanceRows || []).filter((a) => a.session_date === today && a.status);
+  const here = attRows.filter((a) => a.status === 'present' || a.status === 'late').length;
+  return { center_name: center.name || 'السنتر', date: today, top, absences,
+    attendance_pct: attRows.length ? Math.round((here * 1000) / attRows.length) / 10 : null };
+}
+
+function renderTvPage(model) {
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const topRows = model.top.map((t, i) => '<tr><td class="rk">' + (i + 1) + '</td><td class="nm">' + esc(t.name) +
+    '<div class="sm">' + esc(t.code) + (t.grade ? ' · ' + esc(t.grade) : '') + '</div></td><td class="pc">' + t.pct + '%</td></tr>').join('');
+  const absRows = model.absences.map((a) => '<li><strong>' + esc(a.name) + '</strong><span class="sm">' + esc(a.group_name) + '</span></li>').join('');
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
+<title>${esc(model.center_name)} — شاشة السنتر</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1c2e;color:#eaf2fb;font-family:'Cairo','Tajawal',system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:22px 34px;border-bottom:2px solid #1d3a58}
+header h1{margin:0;font-size:30px}header .d{font-size:18px;color:#9fb6cd}
+main{display:grid;grid-template-columns:1.15fr .85fr;gap:26px;padding:26px 34px}
+section{background:#122942;border-radius:18px;padding:20px 22px}
+h2{margin:0 0 14px;font-size:24px;color:#ffd166}
+table{width:100%;border-collapse:collapse}td{padding:12px 6px;border-bottom:1px solid #1d3a58;font-size:22px}
+tr:last-child td{border-bottom:0}.rk{width:52px;color:#ffd166;font-weight:700;font-size:26px}
+.nm{font-weight:700}.sm{display:block;font-size:15px;color:#9fb6cd;font-weight:400}
+.pc{text-align:left;font-weight:700;color:#7ee0a3;font-size:24px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-between;gap:12px;padding:13px 6px;border-bottom:1px solid #1d3a58;font-size:22px}
+li:last-child{border-bottom:0}li strong{font-weight:700}
+.empty{color:#9fb6cd;font-size:20px}
+footer{padding:14px 34px;color:#7f97ae;font-size:15px;display:flex;justify-content:space-between}
+</style></head><body>
+<header><h1>${esc(model.center_name)}</h1><div class="d">${esc(model.date)}${model.attendance_pct === null ? '' : ' · حضور النهاردة ' + model.attendance_pct + '%'}</div></header>
+<main>
+<section><h2>أوائل الطلبة</h2>${topRows ? '<table>' + topRows + '</table>' : '<p class="empty">مفيش درجات مسجلة لسه.</p>'}</section>
+<section><h2>غياب النهاردة (${model.absences.length})</h2>${absRows ? '<ul>' + absRows + '</ul>' : '<p class="empty">مفيش غياب متسجل النهاردة.</p>'}</section>
+</main>
+<footer><span>بيتحدث لوحده كل دقيقة</span><span>شاشة السنتر</span></footer>
+</body></html>`;
+}
+
+async function serveTv(req, res, url) {
+  const token = url.pathname.replace(/^\/tv\//, '').replace(/\/+$/, '');
+  const fail = (code, msg) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end('<!doctype html><meta charset="utf-8"><p style="font:20px sans-serif;padding:40px;text-align:center">' + msg + '</p>'); };
+  if (!token) return fail(404, 'اللينك ناقص.');
+  if (!store) {
+    await Promise.race([storeReady, new Promise((r) => setTimeout(r, 8000))]);
+    if (!store) return fail(503, 'الخدمة بتجهّز، حدّث الصفحة بعد لحظات.');
+  }
+  const link = await store.getTvLink(token);
+  if (!link) return fail(404, 'الشاشة مش موجودة.');
+  const center = await store.getCenterById(link.center_id);
+  if (!center) return fail(404, 'السنتر مش موجود.');
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+  res.end(renderTvPage(tvModel(center.data)));
+}
+
 async function serveStatement(req, res, url) {
   const token = url.pathname.replace(/^\/s\//, '').replace(/\/+$/, '');
   const missing = (reason) => {
@@ -1850,6 +1949,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/manifest.webmanifest') return await serveManifest(req, res);
     if (url.pathname.startsWith('/r/')) return await serveReport(req, res, url);
     if (url.pathname.startsWith('/s/')) return await serveStatement(req, res, url);
+    if (url.pathname.startsWith('/tv/')) return await serveTv(req, res, url);
     return await serveStatic(req, res, url);
   } catch (err) {
     console.error('request failed', err);

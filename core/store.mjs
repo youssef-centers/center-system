@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS report_links (
   revoked boolean NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS report_links_student_idx ON report_links (center_id, student_id);
+CREATE TABLE IF NOT EXISTS tv_links (
+  token text PRIMARY KEY,
+  center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS wa_queue (
   id bigserial PRIMARY KEY,
   center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
@@ -192,6 +197,20 @@ export async function openStore(opts = {}) {
     async revokeReportLinks(centerId, studentId) {
       const r = await q('UPDATE report_links SET revoked = true WHERE center_id = $1 AND student_id = $2 AND revoked = false', [centerId, studentId]);
       return r.rowCount || 0;
+    },
+
+    /* ---- the centre's TV screen link (one per centre, stays put) ---- */
+    async ensureTvLink(centerId) {
+      const found = await q('SELECT token FROM tv_links WHERE center_id = $1 ORDER BY created_at DESC LIMIT 1', [centerId]);
+      if (found.rows.length) return found.rows[0].token;
+      const token = `tv_${randomUUID().replace(/-/g, '')}${randomUUID().replace(/-/g, '').slice(0, 8)}`;
+      await q('INSERT INTO tv_links (token, center_id) VALUES ($1, $2)', [token, centerId]);
+      return token;
+    },
+    async getTvLink(token) {
+      if (!token) return null;
+      const r = await q('SELECT token, center_id, created_at FROM tv_links WHERE token = $1', [token]);
+      return r.rows[0] || null;
     },
 
     /* ---- WhatsApp outbox ---- */

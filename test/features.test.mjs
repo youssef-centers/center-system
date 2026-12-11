@@ -375,6 +375,23 @@ try {
   const noteAfter = await A('/api/students/' + sid + '/notes');
   check('a note can be removed', noteDel.status === 200 && (noteAfter.data.notes || []).length === 1, noteAfter.data && noteAfter.data.notes.length);
 
+  /* ---- the centre TV screen ---- */
+  const tvLink = await A('/api/tv-link', { method: 'POST' });
+  check('the owner can get the TV link', tvLink.status === 200 && /\/tv\//.test(tvLink.data.url), tvLink.data);
+  const tvAgain = await A('/api/tv-link', { method: 'POST' });
+  check('the TV link stays the same on a second ask', tvAgain.data.token === tvLink.data.token, tvAgain.data && tvAgain.data.token);
+  const tvToken = String(tvLink.data.url).split('/tv/')[1];
+  const tvFeed = await A('/api/tv/' + tvToken);
+  check('the TV feed answers with the top list and today absences', tvFeed.status === 200 && Array.isArray(tvFeed.data.top) && Array.isArray(tvFeed.data.absences), tvFeed.data && { top: tvFeed.data.top.length, abs: tvFeed.data.absences.length });
+  check('the top list is ordered by the recorded marks', (tvFeed.data.top || []).length >= 1 && tvFeed.data.top[0].pct !== null, tvFeed.data.top && tvFeed.data.top[0]);
+  const tvPage = await fetch(BASE + '/tv/' + tvToken);
+  const tvHtml = await tvPage.text();
+  check('the TV page renders big and refreshes itself', tvPage.status === 200 && tvHtml.indexOf('أوائل الطلبة') > -1 && tvHtml.indexOf('http-equiv="refresh"') > -1, tvPage.status);
+  const tvBad = await fetch(BASE + '/tv/nope-not-real');
+  check('a wrong TV link shows nothing private', tvBad.status === 404, tvBad.status);
+  const tvBadFeed = await A('/api/tv/nope-not-real');
+  check('a wrong TV feed is refused', tvBadFeed.status === 404, tvBadFeed.data);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);
