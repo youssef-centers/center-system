@@ -327,6 +327,9 @@ work = work.replace('</body>', '<script>\n' + TODAY_PANEL + '\n</script>\n</body
 const LEADS_PAGE = fs.readFileSync('/downloads/center-system/tools/leads-page.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + LEADS_PAGE + '\n</script>\n</body>');
 
+const TEACHER_PERF = fs.readFileSync('/downloads/center-system/tools/teacher-performance.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + TEACHER_PERF + '\n</script>\n</body>');
+
 const TODAY_BOARD = fs.readFileSync('/downloads/center-system/tools/today-board.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + TODAY_BOARD + '\n</script>\n</body>');
 

@@ -281,6 +281,15 @@ try {
   check('it carries the days left and the next date', mineRen && mineRen.days_left <= 7 && !!mineRen.next_date, mineRen);
   check('nothing further out than the window is listed', (ren.data.rows || []).every((r) => r.days_left == null || r.days_left <= 7), ren.data.rows);
 
+  /* ---- per-teacher performance ---- */
+  const perf = await A('/api/teachers/performance');
+  check('the teacher performance report answers', perf.status === 200 && Array.isArray(perf.data.teachers), perf.data && perf.data.teachers && perf.data.teachers.length);
+  const myPerf = (perf.data.teachers || []).find((r) => r.teacher_id === teacher.data.id);
+  check('the teacher row carries groups, students and marks', !!myPerf && myPerf.groups >= 1 && myPerf.students >= 1, myPerf);
+  check('the marks average is the recorded percentage', !!myPerf && myPerf.marks_pct !== null && myPerf.marks_pct > 0, myPerf && myPerf.marks_pct);
+  check('the collection rate is computed from invoices', !!myPerf && myPerf.billed >= 400, myPerf && { billed: myPerf.billed, paid: myPerf.paid });
+  check('attendance is counted from the register', !!myPerf && myPerf.attendance_sessions >= 1, myPerf && myPerf.attendance_sessions);
+
   /* ---- the secretary's today board ---- */
   const boardEmpty = await A('/api/today-board');
   check('the today board answers with the three lists', boardEmpty.status === 200 && Array.isArray(boardEmpty.data.absences) && Array.isArray(boardEmpty.data.dues) && Array.isArray(boardEmpty.data.makeups), boardEmpty.data && boardEmpty.data.counts);
