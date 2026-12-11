@@ -186,6 +186,18 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- subscriptions running out within a week ---- */
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const renewalGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة التجديد', teacher_id: teacher.data.id, weekdays: ['الخميس'], starts_at: '10:00', ends_at: '12:00', default_fee: 400, center_percent: 25 } });
+  const enr = await A('/api/groups/' + encodeURIComponent(renewalGroup.data.id) + '/students', { method: 'POST', body: { student_ids: [sid], start_date: daysAgo(25) } });
+  check('a student can be enrolled with a start date in the past', enr.status === 200 && enr.data.added.length === 1, enr.data);
+  const ren = await A('/api/renewals');
+  check('renewals endpoint answers', ren.status === 200 && Array.isArray(ren.data.rows), ren.data);
+  const mineRen = (ren.data.rows || []).find((r) => r.student_id === sid && r.group_id === renewalGroup.data.id);
+  check('a monthly subscription started 25 days ago is flagged', !!mineRen && mineRen.due === true, mineRen);
+  check('it carries the days left and the next date', mineRen && mineRen.days_left <= 7 && !!mineRen.next_date, mineRen);
+  check('nothing further out than the window is listed', (ren.data.rows || []).every((r) => r.days_left == null || r.days_left <= 7), ren.data.rows);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);

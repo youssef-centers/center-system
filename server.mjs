@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'backup-window-2026-12-11';
+const BUILD = 'renewals-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -486,6 +486,51 @@ async function handleApi(req, res, url) {
     }
   }
 
+  /* ---- subscriptions that run out within the next week ---- */
+  if (p === '/api/renewals' && method === 'GET') {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة الاشتراكات.' });
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const days = Math.max(1, Math.min(60, Number(url.searchParams.get('days') || 7)));
+    const addMonths = (iso, n) => {
+      const p = String(iso).slice(0, 10).split('-').map(Number);
+      const d = new Date(Date.UTC(p[0], p[1] - 1 + n, p[2]));
+      return d.toISOString().slice(0, 10);
+    };
+    const diff = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+    const rows = [];
+    (doc.enrollments || []).forEach((en) => {
+      if (en.status && en.status !== 'active') return;
+      const st = (doc.students || []).find((x) => x.id === en.student_id);
+      const g = (doc.groups || []).find((x) => x.id === en.group_id);
+      if (!st || !g || st.status === 'inactive') return;
+      const start = String(en.start_date || today).slice(0, 10);
+      let next = null;
+      let remaining = null;
+      if ((en.billing_cycle || 'monthly') === 'monthly') {
+        let n = 1;
+        next = addMonths(start, n);
+        while (next <= today && n < 240) { n += 1; next = addMonths(start, n); }
+      } else {
+        const attended = (doc.attendanceRows || []).filter((a) => a.student_id === st.id && a.group_name === g.name && String(a.session_date) >= start && a.status).length;
+        remaining = 8 - (attended % 8);
+        if (remaining === 0) remaining = 8;
+      }
+      const daysLeft = next ? diff(today, next) : null;
+      const due = next ? daysLeft <= days : remaining <= 2;
+      rows.push({
+        student_id: st.id, code: st.code, name: st.name,
+        guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
+        group_id: g.id, group_name: g.name, cycle: en.billing_cycle || 'monthly',
+        next_date: next, days_left: daysLeft, remaining_sessions: remaining, due,
+      });
+    });
+    const dueRows = rows.filter((r) => r.due).sort((a, b) => {
+      if (a.next_date && b.next_date) return a.next_date.localeCompare(b.next_date);
+      return (a.remaining_sessions || 99) - (b.remaining_sessions || 99);
+    });
+    return sendJson(res, 200, { date: today, days, rows: dueRows, count: dueRows.length, watched: rows.length });
+  }
+
   /* ---- new-student follow-up: leads, trials, who still has not enrolled ---- */
   if (p === '/api/leads' || /^\/api\/leads\/[^/]+(\/convert)?$/.test(p)) {
     if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة الطلاب الجدد.' });
@@ -732,7 +777,8 @@ async function handleApi(req, res, url) {
         doc.enrollments.push({
           enrollment_id: newId('enr'), student_id: sid, group_id: group.id,
           fee: Number(body.fee != null ? body.fee : (group.default_fee || 0)), discount: 0,
-          billing_cycle: group.billing_cycle || 'monthly', status: 'active', start_date: todayISO(),
+          billing_cycle: group.billing_cycle || 'monthly', status: 'active',
+          start_date: /^\d{4}-\d{2}-\d{2}$/.test(String(body.start_date || '')) ? String(body.start_date) : todayISO(),
         });
         added.push({ id: sid, name: st.name, code: st.code });
       }
