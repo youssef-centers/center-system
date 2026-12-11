@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'siblings-2026-12-12';
+const BUILD = 'manual-discount-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,23 +768,6 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
-  }
-
-  /* ---- sibling discount setting ---- */
-  if (p === '/api/settings/siblings') {
-    if (user.role !== 'owner') return sendJson(res, 403, { error: 'الإعداد ده للمالك بس.' });
-    if (method === 'GET') {
-      return sendJson(res, 200, { sibling_discount: Number((doc.settings && doc.settings.sibling_discount) || 0) });
-    }
-    if (method === 'PUT' || method === 'POST') {
-      const raw = body.sibling_discount;
-      const pct = raw === null || raw === '' || raw === undefined ? 0 : Number(raw);
-      if (!(pct >= 0 && pct <= 100)) return sendJson(res, 400, { error: 'نسبة الخصم لازم تكون بين 0 و100.' });
-      doc.settings = doc.settings || {};
-      doc.settings.sibling_discount = Math.round(pct * 10) / 10;
-      await store.saveCenter(center.id, doc);
-      return sendJson(res, 200, { sibling_discount: doc.settings.sibling_discount });
-    }
   }
 
   /* ---- the TV screen link and its data ---- */

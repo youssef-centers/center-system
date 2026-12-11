@@ -1131,6 +1131,7 @@ async function invoiceForm(studentId){
   <div class="field"><label>الفترة *</label><input name="period_label" id="inv-period" value="${h(MONTHS_AR[new Date().getMonth()]+' '+new Date().getFullYear())}"></div>
   <div class="field"><label>تاريخ الاستحقاق *</label><input name="due_date" id="inv-due" type="date" value="${TODAY_ISO}"></div>
   <div class="field span-2"><label>البنود *</label><div id="inv-items">${invRowHtml('subscription','اشتراك شهري','')}</div><button type="button" class="btn btn-ghost btn-sm" data-action="inv-add-row" style="margin-top:6px;align-self:flex-start">+ إضافة بند</button></div>
+  <div class="field span-2"><label>خصم (اختياري)</label><div class="inv-row" id="inv-discount-row"><input class="inv-d-label" id="inv-d-label" placeholder="اسم الخصم، مثال: خصم أخوات" aria-label="اسم الخصم"><input class="inv-d-value" id="inv-d-value" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="قيمة الخصم"><select class="inv-d-unit" id="inv-d-unit" aria-label="نوع الخصم"><option value="amount">جنيه</option><option value="percent">٪</option></select><button type="button" class="btn btn-secondary btn-sm" data-action="inv-add-discount">إضافة الخصم</button></div><p class="small muted" style="margin:6px 0 0">اكتب الاسم والقيمة، واختار جنيه أو نسبة من إجمالي البنود. الخصم بيظهر كبند لوحده والإجمالي بينزل قبل المتأخرات.</p></div>
   <div class="field span-2"><label class="inv-check"><input type="checkbox" id="inv-carry" data-amount="0" disabled> ترحيل المتأخرات السابقة <span id="inv-arrears" class="muted small">(اختر الطالب)</span></label></div>
   <div class="field span-2"><label>ملاحظات</label><input name="note" id="inv-note"></div></div><div class="notice" id="inv-total" style="margin-top:8px"></div></form>`;
   modal('إصدار فاتورة',body,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-invoice">إصدار الفاتورة</button>`);
@@ -1193,6 +1194,23 @@ function printDoc(id){
       if(act==='remove-logo')return await saveSettingsAndRefresh({logo:''},'تم إزالة اللوجو');
       if(act==='reset-color')return await saveSettingsAndRefresh({color:''},'رجع اللون الافتراضي');
       if(act==='inv-add-row'){$('#inv-items').insertAdjacentHTML('beforeend',invRowHtml('other','',''));return;}
+      if(act==='inv-add-discount'){
+        const label=$('#inv-d-label').value.trim()||'خصم';
+        const raw=Number($('#inv-d-value').value||0);
+        const unit=$('#inv-d-unit').value;
+        if(!(raw>0)){toast('اكتب قيمة الخصم',true);return;}
+        let amount=raw;
+        if(unit==='percent'){
+          let base=0;$$('#invoice-form .inv-row').forEach(r=>{if(r.id==='inv-discount-row')return;const a=Number(r.querySelector('.inv-amt').value)||0;base+=r.querySelector('.inv-kind').value==='discount'?-a:a;});
+          amount=Math.round(base*raw)/100;
+          if(!(amount>0)){toast('إجمالي البنود صفر، مفيش حاجة تتخصم منها',true);return;}
+          if(!$('#inv-d-label').value.trim())toast('الخصم ' + raw + '% = ' + amount + ' ج.م');
+        }
+        $('#inv-items').insertAdjacentHTML('beforeend',invRowHtml('discount',label,amount));
+        $('#inv-d-label').value='';$('#inv-d-value').value='';
+        invTotal();
+        return;
+      }
       if(act==='inv-del-row'){const rows=$$('#invoice-form .inv-row');if(rows.length>1)a.closest('.inv-row').remove();invTotal();return;}
       if(act==='submit-invoice')return await submitInvoice();
       if(act==='print-doc')return printDoc(a.dataset.target);
@@ -2426,49 +2444,6 @@ boot();
     const out = _shell(html);
     ensureNav();
     return out;
-  };
-})();
-
-
-;
-
-/* Sibling discount: set it once, and the second child's invoice comes out discounted. */
-(function () {
-  const call = (p, o) => window.DEMO.api(p, o || {});
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-  async function paint() {
-    if (state.page !== 'settings') return;
-    const host = document.getElementById('main');
-    if (!host || host.querySelector('.sib-panel')) return;
-    if (!state.user || state.user.role !== 'owner') return;
-    let d;
-    try { d = await call('/api/settings/siblings'); } catch (e) { return; }
-    const box = document.createElement('div');
-    box.innerHTML = '<div class="panel sib-panel"><div class="panel-head"><div><h2>خصم الأخوات</h2>' +
-      '<p class="small muted">بيتطبق لوحده على أي طالب عنده أخ أو أخت مسجلين بنفس رقم ولي الأمر، وقت إصدار الفاتورة.</p></div></div>' +
-      '<form id="sib-form" class="settings-row"><div class="field" style="flex:1 1 220px;margin:0"><label for="sib-input">نسبة الخصم (٪)</label>' +
-      '<input id="sib-input" name="sibling_discount" type="number" min="0" max="100" step="0.5" value="' + esc(d.sibling_discount || 0) + '"></div>' +
-      '<button class="btn btn-primary">حفظ</button></form>' +
-      '<p class="small muted" style="margin:10px 0 0">صفر = مفيش خصم. الخصم بيتحسب على إجمالي الفاتورة قبل المتأخرات.</p></div>';
-    host.appendChild(box.firstElementChild);
-  }
-
-  document.addEventListener('submit', async function (e) {
-    if (!e.target || e.target.id !== 'sib-form') return;
-    e.preventDefault();
-    const v = e.target.sibling_discount.value;
-    try {
-      await call('/api/settings/siblings', { method: 'PUT', body: JSON.stringify({ sibling_discount: v }) });
-      toast('اتحفظ خصم الأخوات');
-    } catch (err) { toast(err.message || 'مش عارف أحفظ', true); }
-  });
-
-  const _settings = settingsPage;
-  settingsPage = async function () {
-    const html = await _settings();
-    setTimeout(paint, 0);
-    return html;
   };
 })();
 
