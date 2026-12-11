@@ -29,7 +29,7 @@ window.DEMO = (function () {
     entityLabels: ENTITY_LABELS,
     hasStorage: true,
     getSettings: function () { return settings; },
-    centerName: function () { return settings.center_name || 'السنتر'; },
+    centerName: function () { return settings.center_name || 'نظام إدارة السنتر'; },
     loadSettings: async function () {
       try { settings = await api('/api/settings'); } catch (e) { settings = {}; }
       return settings;
@@ -1029,7 +1029,7 @@ const MONTHS_AR=['يناير','فبراير','مارس','أبريل','مايو',
 const SET=()=>window.DEMO.getSettings();
 const DEFAULT_COLOR='#1763a6';
 function centerNameNow(){return SET().center_name||state.center?.name||window.DEMO.centerName();}
-function brandMark(style){const l=SET().logo;const st=style?` style="${style}"`:'';return l?`<div class="brand-mark has-logo"${st}><img src="${l}" alt="لوجو السنتر"></div>`:`<div class="brand-mark"${st}>SC</div>`;}
+function brandMark(style){const l=SET().logo;const st=style?` style="${style}"`:'';return l?`<div class="brand-mark has-logo"${st}><img src="${l}" alt="لوجو السنتر"></div>`:`<div class="brand-mark"${st}>${brandInitials()}</div>`;}
 function hexRgb(x){const m=/^#?([0-9a-f]{6})$/i.exec(x||'');if(!m)return [23,99,166];const n=parseInt(m[1],16);return [n>>16&255,n>>8&255,n&255];}
 function rgbHex(a){return '#'+a.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');}
 function shadeHex(x,f){return rgbHex(hexRgb(x).map(v=>v*f));}
@@ -1549,16 +1549,82 @@ boot();
     }
   }
 
+  /* ---- look and feel: font, text size, hidden screens, numbering prefixes ---- */
+  const HIDEABLE = [['inventory', 'المخزون والجرد'], ['expenses', 'المصروفات'], ['wallet', 'محافظ المعلمين'],
+    ['messages', 'رسائل واتساب'], ['audit', 'سجل المراقبة'], ['reports', 'التقارير']];
+
+  function opt(value, label, current) {
+    return '<option value="' + value + '"' + (String(current) === String(value) ? ' selected' : '') + '>' + label + '</option>';
+  }
+
+  function lookPanel() {
+    const s = window.DEMO.getSettings() || {};
+    const hidden = Array.isArray(s.hidden_sections) ? s.hidden_sections : [];
+    const font = s.font_family || 'plex';
+    const scale = String(s.font_scale || '1');
+    return '<div class="panel"><h2>الشكل والعرض</h2>' +
+      '<p class="small muted">الخط وحجم الكتابة، وإخفاء الشاشات اللي مش بتستخدمها من القائمة، وشكل أكواد الطلاب وأرقام الفواتير.</p>' +
+      '<form id="look-form" class="form-grid">' +
+      '<div class="field"><label>الخط</label><select name="font_family">' +
+        opt('plex', 'خط عربي حديث (الافتراضي)', font) + opt('system', 'خط الجهاز', font) + opt('serif', 'خط نسخي رسمي', font) + '</select></div>' +
+      '<div class="field"><label>حجم الكتابة</label><select name="font_scale">' +
+        opt('0.9', 'صغير', scale) + opt('1', 'عادي', scale) + opt('1.1', 'كبير', scale) + '</select></div>' +
+      '<div class="field span-2"><label>شاشات مخفية من القائمة</label><div class="check-grid">' +
+        HIDEABLE.map(function (x) {
+          return '<label class="check-row"><input type="checkbox" name="hide_' + x[0] + '"' + (hidden.indexOf(x[0]) >= 0 ? ' checked' : '') +
+            '><span class="check-body"><strong>' + x[1] + '</strong></span></label>';
+        }).join('') +
+      '</div><p class="small muted">الإخفاء من القائمة بس — البيانات والصلاحيات زي ما هي.</p></div>' +
+      '<div class="field"><label>بادئة كود الطالب</label><input name="code_prefix" dir="ltr" maxlength="6" value="' + esc(s.code_prefix || 'S') + '"></div>' +
+      '<div class="field"><label>بادئة رقم الفاتورة</label><input name="invoice_prefix" dir="ltr" maxlength="8" value="' + esc(s.invoice_prefix || 'INV-') + '"></div>' +
+      '<div class="form-actions"><button class="btn btn-primary" type="submit">حفظ الشكل</button>' +
+      '<span class="small muted" style="align-self:center">البادئة بتأثر على الأكواد الجديدة بس.</span></div>' +
+      '</form></div>';
+  }
+
+  function applyPrefs() {
+    const s = window.DEMO.getSettings() || {};
+    const root = document.documentElement;
+    root.setAttribute('data-font', s.font_family || 'plex');
+    root.setAttribute('data-scale', String(s.font_scale || '1'));
+    const hidden = Array.isArray(s.hidden_sections) ? s.hidden_sections : [];
+    document.querySelectorAll('.nav-btn[data-page]').forEach(function (b) {
+      b.style.display = hidden.indexOf(b.dataset.page) >= 0 ? 'none' : '';
+    });
+  }
+
+  document.addEventListener('submit', async function (e) {
+    const form = e.target;
+    if (!form || form.id !== 'look-form') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const fd = new FormData(form);
+    const hidden = HIDEABLE.map(function (x) { return x[0]; }).filter(function (id) { return !!fd.get('hide_' + id); });
+    try {
+      await window.DEMO.saveSettings({
+        font_family: String(fd.get('font_family') || 'plex'),
+        font_scale: String(fd.get('font_scale') || '1'),
+        hidden_sections: hidden,
+        code_prefix: String(fd.get('code_prefix') || 'S').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 6) || 'S',
+        invoice_prefix: String(fd.get('invoice_prefix') || 'INV-').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 8) || 'INV-',
+      });
+      applyPrefs();
+      toast('تم حفظ الشكل.');
+      await renderPage();
+    } catch (err) { toast(err.message, true); }
+  }, true);
+
   const _settingsPage = settingsPage;
   settingsPage = async function () {
     const html = await _settingsPage();
     if (!state.user || state.user.role !== 'owner') return html;
-    return html + waPanel();
+    return html + lookPanel() + waPanel();
   };
 
   const _renderPage = renderPage;
   renderPage = async function () {
     await _renderPage();
+    try { applyPrefs(); } catch (e) {}
     try { if (state.page === 'settings' && state.user && state.user.role === 'owner') await loadWa(); } catch (e) {}
   };
 
@@ -1625,6 +1691,19 @@ boot();
     filter: S('<path d="M3.5 5.5h17l-6.5 7.5v6l-4-2v-4L3.5 5.5Z"/>'),
     user: S('<circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c0-3.4 2.9-6.1 6.5-6.1s6.5 2.7 6.5 6.1"/>')
   });
+
+
+/* The brand block always comes from the centre's own settings. Signed out there is
+   no centre yet, so it shows the product mark instead of a made-up centre name. */
+window.brandInitials = function () {
+  const s = (window.DEMO && window.DEMO.getSettings && window.DEMO.getSettings()) || {};
+  const name = String(s.center_name || (window.state && window.state.center && window.state.center.name) || '').trim();
+  if (!name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:58%;height:58%"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V9.5l6.5-4 6.5 4v11"/><path d="M9.5 20.5v-5h5v5"/></svg>';
+  }
+  const parts = name.split(/\s+/).filter(Boolean).slice(0, 2);
+  return parts.map((w) => w[0]).join('');
+};
 
   const PAGE_ICON = {
     dashboard: 'dashboard', students: 'students', student: 'students', groups: 'groups',

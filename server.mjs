@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'designs-icons-split-2026-12-11';
+const BUILD = 'settings-look-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -232,8 +232,18 @@ async function withCenterLock(id, fn) {
 }
 
 // Per-request hooks: any password change records the user so their sessions can be dropped.
+const cleanPrefix = (v, fallback, max = 8) => {
+  const out = String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9\-]/g, '').slice(0, max);
+  return out || fallback;
+};
+
 function makeHooks(ctx) {
+  const settings = (ctx && ctx.doc && ctx.doc.settings) || {};
+  const studentPrefix = cleanPrefix(settings.code_prefix, 'S', 6);
+  const invoicePrefix = cleanPrefix(settings.invoice_prefix, 'INV-', 8);
   return {
+    studentCode: (n) => studentPrefix + String(n).padStart(5, '0'),
+    invoiceNumber: (n) => invoicePrefix + String(n).padStart(4, '0'),
     checkPassword: (user, plain) => verifyPassword(plain, user && user.password_hash),
     setPassword: (user, plain) => {
       user.password_hash = hashPassword(plain);
@@ -539,7 +549,7 @@ async function handleApi(req, res, url) {
     }
     if (rows.length > 3000) return sendJson(res, 400, { error: 'الملف فيه أكتر من ٣٠٠٠ صف — قسمه لأكتر من ملف.' });
 
-    const ctx = { passwordChanged: [] };
+    const ctx = { passwordChanged: [], doc };
     const engine = createEngine(doc, session.user_id, makeHooks(ctx));
     const callApi = (path, method2, body2) => engine.api(path, {
       method: method2,
@@ -592,7 +602,7 @@ async function handleApi(req, res, url) {
   }
 
   // Everything else runs through the app's own API logic, scoped to this centre.
-  const ctx = { passwordChanged: [] };
+  const ctx = { passwordChanged: [], doc };
   const engine = createEngine(doc, session.user_id, makeHooks(ctx));
   let result;
   try {

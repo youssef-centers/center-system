@@ -186,6 +186,18 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- numbering prefixes and hidden screens ---- */
+  const pref = await A('/api/settings', { method: 'POST', body: { code_prefix: 'ALX-', invoice_prefix: 'F-2026-', font_family: 'system', font_scale: '1.1', hidden_sections: ['inventory', 'expenses'] } });
+  check('look settings saved', pref.status === 200 && pref.data.code_prefix === 'ALX-', pref.data);
+  check('hidden sections survive a save', JSON.stringify(pref.data.hidden_sections) === JSON.stringify(['inventory', 'expenses']), pref.data.hidden_sections);
+  const prefStudent = await A('/api/students', { method: 'POST', body: { name: 'طالب البادئة', guardian_name: 'ولي', guardian_phone: '01000009999' } });
+  check('student code uses the centre prefix', /^ALX-\d{5}$/.test(prefStudent.data.code), prefStudent.data.code);
+  const prefInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: prefStudent.data.id, period_label: 'مارس 2027', items: [{ kind: 'subscription', label: 'اشتراك', amount: 200 }] } });
+  check('invoice number uses the centre prefix', /^F-2026-\d{4}$/.test(prefInv.data.number), prefInv.data.number);
+  await A('/api/settings', { method: 'POST', body: { code_prefix: '???' } });
+  const afterBad = await A('/api/students', { method: 'POST', body: { name: 'طالب تاني', guardian_name: 'ولي', guardian_phone: '01000008888' } });
+  check('a junk prefix falls back instead of breaking codes', /^S\d{5}$/.test(afterBad.data.code), afterBad.data.code);
+
   /* ---- a teacher cannot export money ---- */
   const T = client();
   await T('/api/auth/login', { method: 'POST', body: { username: 't_' + STAMP, password: 'teacher1234', center_code: reg.data.center.center_code } });
@@ -233,9 +245,9 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 3, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 5, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
-  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 2, invoicesAfter.data && invoicesAfter.data.length);
+  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 3, invoicesAfter.data && invoicesAfter.data.length);
 
   const rename = await adminGet('/admin/rename', {
     method: 'POST',
