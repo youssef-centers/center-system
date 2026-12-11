@@ -14,7 +14,7 @@
       document.body.appendChild(d);
       return d;
     })();
-    host.innerHTML = '<div class="modal-backdrop" data-add-students-backdrop><div class="modal" role="dialog" aria-modal="true">' +
+    host.innerHTML = '<div class="modal-backdrop" data-add-students-backdrop><div class="modal add-students-dialog" role="dialog" aria-modal="true">' +
       '<h2>' + title + '</h2>' + body + '<div class="modal-foot">' + foot + '</div></div></div>';
     return host;
   }
