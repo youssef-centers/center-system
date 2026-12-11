@@ -61,3 +61,5 @@
 .data-table .actions{gap:10px}
 /* demo chrome a real centre does not need */
 .sidebar > .small.muted{display:none}
+
+.data-table td,.data-table th{white-space:nowrap}
