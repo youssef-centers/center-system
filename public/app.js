@@ -335,7 +335,10 @@ function drawEnrollmentPricing(){
   const host=$('#enrollment-pricing');if(!host)return;
   const checks=$$('.student-group-check:checked');
   host.innerHTML=checks.map(ch=>{const g=state.groups.find(x=>x.id===ch.value);const old=state.editingStudent?.groups?.find(x=>x.group_id===g.id);const fee=old?.fee??g.default_fee;const discount=old?.discount??0;const cycle=old?.billing_cycle??g.billing_cycle;
-    return `<div class="panel" style="padding:12px;margin:0"><strong>${h(g.name)}</strong><div class="form-grid" style="margin-top:9px"><div class="field"><label>الاشتراك جنيه</label><input type="number" min="0" class="en-fee" data-group="${g.id}" value="${fee}"></div><div class="field"><label>الخصم جنيه</label><input type="number" min="0" class="en-discount" data-group="${g.id}" value="${discount}"></div><div class="field span-2"><label>نظام التحصيل</label><select class="en-cycle" data-group="${g.id}"><option value="monthly" ${cycle==='monthly'?'selected':''}>أول كل شهر</option><option value="8_sessions" ${cycle==='8_sessions'?'selected':''}>بعد كل 8 حصص</option></select></div></div></div>`;
+    const sf=Number(g.session_fee||0);const blk=old?.block||null;
+    const blockLine=blk?`<p class="small muted">الباقة الحالية: ${blk.bought} حصة، فاضل ${blk.remaining}${blk.exhausted?' — خلصت، محتاج تجديد':''}. اكتب عدد جديد لو الطالب جدّد.</p>`:'';
+    const pkgField=sf>0?`<div class="field span-2"><label>باقة حصص (اختياري) — سعر الحصة ${money(sf)}</label><input type="number" min="1" step="1" class="en-sessions" data-group="${g.id}" data-rate="${sf}" placeholder="عدد الحصص المدفوعة">${blockLine}<p class="small muted">لو كتبت عدد حصص، الاشتراك بيتحسب عدد الحصص × سعر الحصة، وكل حصة بتحضَر أو بتتغيب بتنقص منه.</p></div>`:`<div class="field span-2"><p class="small muted">المجموعة دي مش متسعّر لها سعر حصة، فباقات الحصص مقفولة عليها. حدّد سعر الحصة من تعديل المجموعة لو عايز تبيع باقات.</p></div>`;
+    return `<div class="panel" style="padding:12px;margin:0"><strong>${h(g.name)}</strong><div class="form-grid" style="margin-top:9px"><div class="field"><label>الاشتراك جنيه</label><input type="number" min="0" class="en-fee" data-group="${g.id}" value="${fee}"></div><div class="field"><label>الخصم جنيه</label><input type="number" min="0" class="en-discount" data-group="${g.id}" value="${discount}"></div><div class="field span-2"><label>نظام التحصيل</label><select class="en-cycle" data-group="${g.id}"><option value="monthly" ${cycle==='monthly'?'selected':''}>أول كل شهر</option><option value="8_sessions" ${cycle==='8_sessions'?'selected':''}>بعد كل 8 حصص</option></select></div>${pkgField}</div></div>`;
   }).join('');
 }
 const isDemoPhone=phone=>/^0100000\d\d$/.test(String(phone||'').replace(/\D/g,''));
@@ -365,8 +368,8 @@ async function studentProfilePage(){
   const profilePanel=panel('بيانات الطالب',`<div class="profile-grid">${info('اسم الطالب',h(s.name))}${info('الكود',h(s.code))}${info('الصف الدراسي',h(s.grade||'—'))}${info('ولي الأمر',h(s.guardian_name||'—'))}${info('واتساب ولي الأمر',s.guardian_phone?(waLink(s.guardian_phone,'')?`<a href="${waLink(s.guardian_phone,'')}" target="_blank" rel="noopener">${h(s.guardian_phone)}</a>`:`<span dir="ltr">${h(s.guardian_phone)}</span>`):'—')}${info('هاتف الطالب',h(s.student_phone||'—'))}${info('تاريخ التسجيل',fmtDate(s.created_at))}${info('آخر تحديث',fmtTime(s.updated_at))}</div>${s.notes?`<p class="small muted" style="margin-top:12px">ملاحظات: ${h(s.notes)}</p>`:''}`);
   const moneyStats=data.financials_visible?stat('المديونية (المتبقي)',`<span class="money">${money(sm.outstanding)}</span>`,sm.unpaid_invoices?`${sm.unpaid_invoices.toLocaleString('en-US')} فاتورة غير مسددة`:'لا توجد متأخرات')+stat('إجمالي المدفوع',money(sm.paid),'الإيصالات غير الملغاة')+stat('إجمالي المستحق',money(sm.billed),'كل الفواتير الصادرة'):'';
   const stats=`<div class="grid stats-grid stats-5">${moneyStats}${stat('المجموعات',sm.groups.toLocaleString('en-US'),`${sm.subjects.toLocaleString('en-US')} مادة`)}${stat('نسبة الحضور',att.rate===null?'—':`${Number(att.rate).toLocaleString('en-US')}%`,`${att.present.toLocaleString('en-US')} حاضر · ${att.absent.toLocaleString('en-US')} غائب`)}</div>`;
-  const groupRows=data.groups.map(g=>[`<strong>${h(g.group_name)}</strong><div class="small muted">${h(g.subject||'—')}</div>`,h(g.teacher_name||'غير محدد'),h(g.days_label),timeRange(g.starts_at,g.ends_at),h(g.room||'—'),money(g.net_fee),g.billing_cycle==='monthly'?'شهري':'كل 8 حصص',g.status==='active'?badge('مشترك','green'):badge('منتهي','gray')]);
-  const groupsPanel=panel(`المواد والمجموعات (${data.groups.length})`,`${data.subjects.length?`<div class="pill-tabs" style="margin-bottom:12px">${data.subjects.map(x=>`<span class="badge badge-blue">${h(x)}</span>`).join('')}</div>`:''}${table(['المجموعة / المادة','المعلم','الأيام','الموعد','القاعة','الاشتراك بعد الخصم','التحصيل','الحالة'],groupRows,'الطالب غير مشترك في أي مجموعة حاليًا.','t-grp')}`);
+  const groupRows=data.groups.map(g=>[`<strong>${h(g.group_name)}</strong><div class="small muted">${h(g.subject||'—')}</div>`,h(g.teacher_name||'غير محدد'),h(g.days_label),timeRange(g.starts_at,g.ends_at),h(g.room||'—'),money(g.net_fee),g.block?`فاضل ${g.block.remaining} من ${g.block.bought}`:(g.billing_cycle==='monthly'?'شهري':'كل 8 حصص'),g.status!=='active'?badge('منتهي','gray'):(g.block&&g.block.exhausted?badge('خارج الاشتراك','red'):badge('مشترك','green'))]);
+  const groupsPanel=panel(`المواد والمجموعات (${data.groups.length})`,`${data.subjects.length?`<div class="pill-tabs" style="margin-bottom:12px">${data.subjects.map(x=>`<span class="badge badge-blue">${h(x)}</span>`).join('')}</div>`:''}${table(['المجموعة / المادة','المعلم','الأيام','الموعد','القاعة','الاشتراك بعد الخصم','الحصص','الحالة'],groupRows,'الطالب غير مشترك في أي مجموعة حاليًا.','t-grp')}`);
   const invoiceRows=data.invoices.map(i=>[h(i.group_name),h(i.period_label),fmtDate(i.due_date),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
   const paymentRows=data.payments.map(p=>[h(p.receipt_no),h(p.group_name),h(p.period_label),money(p.amount),h(PAY_METHOD[p.method]||p.method),fmtTime(p.paid_at),p.voided_at?badge('ملغى','red'):badge('سليم','green')]);
   const attRows=data.attendance.map(a=>[fmtDate(a.session_date),h(a.group_name),a.status==='present'?badge('حاضر','green'):a.status==='absent'?badge('غائب','red'):a.status==='late'?badge('متأخر','amber'):badge('بعذر','gray'),h(a.note||'—')]);
@@ -391,6 +394,8 @@ async function groupsPage(){
     <div class="field"><label>إلى</label><input name="ends_at" type="time" value="${h(editing.ends_at||'17:00')}" required></div>
     <div class="field"><label>القاعة</label><input name="room" placeholder="قاعة 1" value="${h(editing.room||'')}"></div>
     <div class="field"><label>الاشتراك الافتراضي (جنيه)</label><input name="default_fee" type="number" min="0" value="${editing.default_fee??300}"></div>
+    <div class="field"><label>سعر الحصة (جنيه)</label><input name="session_fee" type="number" min="0" value="${editing.session_fee??''}" placeholder="اتركه فاضي لو مش بتبيع حصص"><p class="small muted">بدونه باقات الحصص مقفولة على المجموعة دي.</p></div>
+    <div class="field"><label>عدد الطلاب (السعة)</label><input name="capacity" type="number" min="0" value="${editing.capacity??0}"><p class="small muted">صفر = بدون حد أقصى. لو العدد كامل بنحذّر بس مش بنمنع.</p></div>
     <div class="field"><label>نسبة السنتر لهذه المجموعة (٪ اختياري)</label><input name="center_percent" type="number" min="0" max="100" step="0.5" placeholder="يورث نسبة المعلم" value="${editing.center_percent??''}"><p class="small muted">لو فاضية، بتاخد نسبة المعلم.</p></div>
     <div class="field"><label>نظام التحصيل الافتراضي</label><select name="billing_cycle"><option value="monthly" ${(editing.billing_cycle||'monthly')==='monthly'?'selected':''}>أول كل شهر</option><option value="8_sessions" ${editing.billing_cycle==='8_sessions'?'selected':''}>بعد كل 8 حصص</option></select></div>
   </div><div class="form-actions"><button class="btn btn-primary">${editing.id?'حفظ تعديل المجموعة':ico('groups')+' إنشاء المجموعة'}</button>${editing.id?'<button type="button" class="btn btn-ghost" data-action="cancel-group">إلغاء</button>':''}</div></form>`:'';
@@ -409,7 +414,7 @@ async function attendancePage(){
   const head=`<div class="form-grid" style="margin-bottom:16px"><div class="field"><label>المجموعة</label><select id="att-group">${groups.map(g=>`<option value="${g.id}" ${g.id===state.attendanceGroup?'selected':''}>${h(g.name)}</option>`).join('')}</select></div><div class="field"><label>تاريخ الحصة</label><input id="att-date" type="date" value="${state.attendanceDate}"></div></div>`;
   if(!groups.length)return pageHead('الحضور والغياب','سجل حضور كل مجموعة بصورة مستقلة.')+panel('لا توجد مجموعات','أنشئ مجموعة أولًا لتسجيل الحضور.');
   const rows=await api(`/api/attendance/${state.attendanceGroup}?session_date=${encodeURIComponent(state.attendanceDate)}`);state.attendance=rows;
-  const body=`${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div></div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
+  const body=`${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:''}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
   return pageHead('الحضور والغياب','الحضور مستقل لكل مجموعة، ولا تُجمع حصص المواد المختلفة.')+panel('تسجيل حضور الحصة',body);
 }
 async function financePage(){
@@ -586,17 +591,18 @@ async function messagesPage(){
 function serializeForm(form){const obj=Object.fromEntries(new FormData(form).entries());return obj;}
 async function submitStudent(form){
   const data=serializeForm(form);const selected=$$('.student-group-check:checked');
-  data.groups=selected.map(ch=>{const id=ch.value;const fee=Number($(`.en-fee[data-group="${id}"]`)?.value??ch.dataset.fee);const discount=Number($(`.en-discount[data-group="${id}"]`)?.value??0);const cycle=$(`.en-cycle[data-group="${id}"]`)?.value??ch.dataset.cycle;return {group_id:id,fee,discount,billing_cycle:cycle};});
+  data.groups=selected.map(ch=>{const id=ch.value;const fee=Number($(`.en-fee[data-group="${id}"]`)?.value??ch.dataset.fee);const discount=Number($(`.en-discount[data-group="${id}"]`)?.value??0);const cycle=$(`.en-cycle[data-group="${id}"]`)?.value??ch.dataset.cycle;const rawSessions=$(`.en-sessions[data-group="${id}"]`)?.value;const out={group_id:id,fee,discount,billing_cycle:cycle};if(rawSessions!=null&&String(rawSessions).trim()!=='')out.sessions=Number(rawSessions);return out;});
   data.groups.forEach(g=>{if(!Number.isInteger(g.fee)||!Number.isInteger(g.discount)||g.discount>g.fee||g.fee<0)throw new Error('راجع قيمة الاشتراك والخصم لكل مجموعة.');});
   const edit=state.editingStudent;
-  await api(edit?`/api/students/${edit.id}`:'/api/students',{method:edit?'PUT':'POST',body:JSON.stringify(data)});
+  const saved=await api(edit?`/api/students/${edit.id}`:'/api/students',{method:edit?'PUT':'POST',body:JSON.stringify(data)});
   state.editingStudent=null;toast(edit?'تم تحديث بيانات الطالب':'تم تسجيل الطالب بنجاح');await renderPage();
+  (saved&&saved.warnings||[]).forEach((w)=>setTimeout(()=>toast(w,true),400));
 }
 async function submitGroup(form){
   const d=serializeForm(form);
   d.weekdays=$$('.group-day-check:checked').map(x=>x.value);
   if(!d.weekdays.length)throw new Error('اختر يومًا واحدًا على الأقل للمجموعة.');
-  d.default_fee=Number(d.default_fee||0);d.center_percent=(d.center_percent===''||d.center_percent===undefined)?null:Number(d.center_percent);d.teacher_id=d.teacher_id||null;delete d.weekday;
+  d.default_fee=Number(d.default_fee||0);d.center_percent=(d.center_percent===''||d.center_percent===undefined)?null:Number(d.center_percent);d.teacher_id=d.teacher_id||null;d.session_fee=(d.session_fee===''||d.session_fee===undefined||d.session_fee===null)?null:Number(d.session_fee);d.capacity=Number(d.capacity||0);delete d.weekday;
   const edit=state.editingGroup;
   await api(edit?`/api/groups/${edit.id}`:'/api/groups',{method:edit?'PUT':'POST',body:JSON.stringify(d)});
   state.editingGroup=null;toast(edit?'تم تحديث المجموعة':'تم إنشاء المجموعة');await renderPage();
@@ -1672,6 +1678,17 @@ boot();
       toast('اتسجلت رسالة تجريبية للرقم ' + r.phone + '. شوف السجل تحت.');
       await loadWa();
     } catch (err) { toast(err.message, true); }
+  });
+
+  /* ---- typing a package of sessions fills the fee with sessions x session price ---- */
+  document.addEventListener('input', function (e) {
+    const inp = e.target.closest ? e.target.closest('.en-sessions') : null;
+    if (!inp) return;
+    const gid = inp.getAttribute('data-group');
+    const rate = Number(inp.getAttribute('data-rate') || 0);
+    const n = Number(inp.value || 0);
+    const feeField = document.querySelector('.en-fee[data-group="' + gid + '"]');
+    if (feeField && rate > 0 && n > 0) feeField.value = String(rate * n);
   });
 })();
 
