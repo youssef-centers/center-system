@@ -13,7 +13,7 @@
     return '<div class="ren-row">' +
       '<div class="ren-who"><strong>' + esc(r.name) + '</strong><span class="small muted" dir="ltr">' + esc(r.code) + '</span></div>' +
       '<div class="ren-group small muted">' + esc(r.group_name) + '</div>' +
-      '<div class="ren-when ' + tone + '">' + esc(when) + '<span class="small muted">' + esc(r.cycle === 'monthly' ? 'شهري' : 'كل 8 حصص') + '</span></div>' +
+      '<div class="ren-when ' + tone + '">' + esc(when) + '<span class="small muted">' + esc(r.cycle === 'monthly' ? 'شهري' : (r.sessions_bought ? 'باقة ' + r.sessions_bought + ' حصص' : 'كل 8 حصص')) + '</span></div>' +
       '<div class="ren-actions small muted" dir="ltr">' + esc(r.guardian_phone || '—') + '</div></div>';
   }
 
