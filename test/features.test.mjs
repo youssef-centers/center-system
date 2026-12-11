@@ -237,6 +237,17 @@ try {
   const invoicesAfter = await backIn('/api/finance/invoices');
   check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 2, invoicesAfter.data && invoicesAfter.data.length);
 
+  const rename = await adminGet('/admin/rename', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'center_id=' + encodeURIComponent(centerId) + '&name=' + encodeURIComponent('سنتر التقرير الجديد'),
+  });
+  check('admin can rename a centre', rename.status === 302 || rename.status === 200, rename.status);
+  const afterRename = await backIn('/api/auth/me');
+  check('the new name reaches the centre', afterRename.status === 200 && afterRename.data.center.name === 'سنتر التقرير الجديد', afterRename.data && afterRename.data.center);
+  const manifestAfterRename = await backIn('/manifest.webmanifest');
+  check('the installed app name follows the rename', String(manifestAfterRename.data.name).includes('سنتر التقرير الجديد'), manifestAfterRename.data && manifestAfterRename.data.name);
+
   const unlimited = await adminGet('/admin/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
