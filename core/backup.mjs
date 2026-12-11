@@ -140,7 +140,8 @@ export function startBackupSchedule(log = console.log) {
       const now = new Date();
       const cairo = new Date(now.toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));
       const day = cairo.toISOString().slice(0, 10);
-      if (cairo.getHours() < 3 || lastDay === day) return;
+      const h = cairo.getHours();
+      if (h < 3 || h > 4 || lastDay === day) return;
       lastDay = day;
       await runBackupOnce(log);
     } catch (e) {
