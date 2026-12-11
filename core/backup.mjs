@@ -11,7 +11,10 @@ const TAG_LEN = 16;
 const TABLES = ['centers', 'sessions', 'logins', 'report_links', 'wa_queue'];
 const KEEP = 14;
 const BRANCH = process.env.BACKUP_BRANCH || 'backups';
-const REPO = process.env.BACKUP_REPO || 'youssef-centers/center-system';
+// Backups never go to the public app repo. The nightly job now runs in the
+// private repo's GitHub Actions; this module stays for manual runs from the
+// server and points at the same private repo.
+const REPO = process.env.BACKUP_REPO || 'youssef-centers/center-system-backups';
 
 function key(passphrase, salt) {
   return scryptSync(String(passphrase), salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 96 * 1024 * 1024 });
