@@ -33,3 +33,11 @@ export function newCenterCode() {
   for (let i = 0; i < 6; i++) out += alphabet[bytes[i] % alphabet.length];
   return out;
 }
+
+export function newPassword(len = 20) {
+  const alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out + '!7aZ';
+}

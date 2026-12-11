@@ -112,6 +112,13 @@ export async function openStore(opts = {}) {
       if (!token) return;
       await q('DELETE FROM sessions WHERE token = $1', [token]);
     },
+    async deleteSessionsForUser(userId, keepToken) {
+      if (!userId) return 0;
+      const r = keepToken
+        ? await q('DELETE FROM sessions WHERE user_id = $1 AND token <> $2', [userId, keepToken])
+        : await q('DELETE FROM sessions WHERE user_id = $1', [userId]);
+      return r.rowCount || 0;
+    },
     async getLogin(username) {
       const r = await q('SELECT username, center_id, user_id FROM logins WHERE username = $1', [String(username || '').toLowerCase()]);
       return r.rows[0] || null;

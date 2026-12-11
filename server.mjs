@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import engineCjs from './core/engine.cjs';
 import { createHmac } from 'node:crypto';
-import { hashPassword, verifyPassword, newSessionToken, newCenterCode, newId } from './core/auth.mjs';
+import { hashPassword, verifyPassword, newSessionToken, newCenterCode, newId, newPassword } from './core/auth.mjs';
 import { openStore } from './core/store.mjs';
 
 const { createEngine } = engineCjs;
@@ -186,10 +186,40 @@ async function withCenterLock(id, fn) {
   }
 }
 
-const hooks = {
-  checkPassword: (user, plain) => verifyPassword(plain, user && user.password_hash),
-  setPassword: (user, plain) => { user.password_hash = hashPassword(plain); },
-};
+// Per-request hooks: any password change records the user so their sessions can be dropped.
+function makeHooks(ctx) {
+  return {
+    checkPassword: (user, plain) => verifyPassword(plain, user && user.password_hash),
+    setPassword: (user, plain) => {
+      user.password_hash = hashPassword(plain);
+      if (user && user.id) ctx.passwordChanged.push(user.id);
+    },
+  };
+}
+
+// Login throttling: after MAX_FAILS bad passwords inside WINDOW_MS the key is locked.
+const MAX_FAILS = 8;
+const WINDOW_MS = 15 * 60 * 1000;
+const LOCK_MS = 15 * 60 * 1000;
+const loginAttempts = new Map();
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+const throttleKey = (req, username) => `${String(username || '').toLowerCase()}|${clientIp(req)}`;
+function lockedFor(key) {
+  const e = loginAttempts.get(key);
+  if (!e || !e.lockedUntil) return 0;
+  const left = e.lockedUntil - Date.now();
+  if (left <= 0) { loginAttempts.delete(key); return 0; }
+  return Math.ceil(left / 60000);
+}
+function noteFailure(key) {
+  const now = Date.now();
+  let e = loginAttempts.get(key);
+  if (!e || now - e.firstAt > WINDOW_MS) { e = { count: 0, firstAt: now, lockedUntil: 0 }; loginAttempts.set(key, e); }
+  e.count += 1;
+  if (e.count >= MAX_FAILS) e.lockedUntil = now + LOCK_MS;
+  return e;
+}
+const clearFailures = (key) => loginAttempts.delete(key);
 
 async function startSession(res, req, centerId, userId) {
   const token = await store.createSession(centerId, userId, SESSION_DAYS);
@@ -241,6 +271,11 @@ async function handleAuth(req, res, url, body, method) {
     const username = String(body.username || '').trim();
     const password = String(body.password || '');
     const code = String(body.center_code || '').trim();
+    const tkey = throttleKey(req, username);
+    const wait = lockedFor(tkey);
+    if (wait > 0) {
+      return sendJson(res, 429, { error: `محاولات دخول كتير غلط. جرّب تاني بعد ${wait} دقيقة.` });
+    }
     let centerId = null;
     if (code) {
       const c = await store.getCenterByCode(code);
@@ -248,16 +283,23 @@ async function handleAuth(req, res, url, body, method) {
       centerId = c.id;
     } else {
       const l = await store.getLogin(username.toLowerCase());
-      if (!l) return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
+      if (!l) {
+        noteFailure(tkey);
+        return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
+      }
       centerId = l.center_id;
     }
     const center = await store.getCenterById(centerId);
     if (!center) return sendJson(res, 400, { error: 'السنتر غير موجود.' });
     const user = (center.data.users || []).find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
     if (!user || !verifyPassword(password, user.password_hash)) {
-      return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
+      const e = noteFailure(tkey);
+      const left = e.lockedUntil ? Math.ceil((e.lockedUntil - Date.now()) / 60000) : 0;
+      const hint = left > 0 ? ` اتقفل الحساب مؤقتًا ${left} دقيقة بعد محاولات كتير.` : '';
+      return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' + hint });
     }
     if (user.active === 0) return sendJson(res, 403, { error: 'هذا الحساب معطّل. راجع مدير السنتر.' });
+    clearFailures(tkey);
     await startSession(res, req, centerId, user.id);
     return sendJson(res, 200, { user: publicUser(user), center: centerPublic(center.data), csrf_token: newSessionToken() });
   }
@@ -313,7 +355,8 @@ async function handleApi(req, res, url) {
   }
 
   // Everything else runs through the app's own API logic, scoped to this centre.
-  const engine = createEngine(doc, session.user_id, hooks);
+  const ctx = { passwordChanged: [] };
+  const engine = createEngine(doc, session.user_id, makeHooks(ctx));
   let result;
   try {
     result = await withCenterLock(center.id, async () => engine.api(p + url.search, {
@@ -329,6 +372,10 @@ async function handleApi(req, res, url) {
     try {
       await store.saveCenter(center.id, doc);
       await store.replaceLogins(center.id, doc.users || []);
+      // a password change ends every other session for that user
+      for (const uid of new Set(ctx.passwordChanged)) {
+        await store.deleteSessionsForUser(uid, uid === session.user_id ? session.token : null);
+      }
     } catch (err) {
       console.error('save failed', err);
       return sendJson(res, 500, { error: 'تعذر حفظ التغييرات. جرّب تاني.' });
@@ -402,6 +449,43 @@ button{width:100%;padding:11px;border:0;border-radius:9px;background:#2f7bd6;col
 
 
 
+  if (url.pathname === '/admin/reset-owner' && req.method === 'POST') {
+    const body = await readForm(req);
+    const centre = await store.getCenterById(String(body.center_id || ''));
+    if (!centre) {
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><p dir="rtl">السنتر غير موجود.</p><p dir="rtl"><a href="/admin">رجوع</a></p>');
+    }
+    const doc = centre.data;
+    const owner = (doc.users || []).find((u) => u.role === 'owner');
+    if (!owner) {
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><p dir="rtl">مفيش حساب مالك في السنتر ده.</p><p dir="rtl"><a href="/admin">رجوع</a></p>');
+    }
+    const fresh = newPassword();
+    owner.password_hash = hashPassword(fresh);
+    await store.saveCenter(centre.id, doc);
+    const killed = await store.deleteSessionsForUser(owner.id, null);
+    // a fresh password should not stay locked out by earlier failed attempts
+    const prefix = String(owner.username || '').toLowerCase() + '|';
+    for (const key of [...loginAttempts.keys()]) {
+      if (key.startsWith(prefix)) loginAttempts.delete(key);
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>باسورد جديد</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f1b2b;color:#eaf2fb;padding:28px;margin:0;line-height:1.9}
+.box{background:#16263a;padding:22px;border-radius:14px;max-width:640px}
+.pw{font-family:ui-monospace,monospace;font-size:22px;background:#0f1b2b;border:1px solid #2a3b52;border-radius:10px;padding:14px;text-align:center;letter-spacing:1px;direction:ltr;user-select:all}
+a{color:#7fb6f5}</style>
+<div class="box"><h2>تم تعيين باسورد جديد</h2>
+<p>السنتر: <strong>${escapeHtml(centre.name)}</strong> (كود ${escapeHtml(centre.code)})</p>
+<p>الحساب: <strong dir="ltr">${escapeHtml(owner.username)}</strong></p>
+<p>الباسورد الجديد (بيظهر مرة واحدة، انسخه وابعته للعميل):</p>
+<div class="pw">${escapeHtml(fresh)}</div>
+<p>اتقفلت ${killed} جلسة مفتوحة للحساب ده. العميل يقدر يغيّر الباسورد بعد ما يدخل من: الرئيسية ← اختصارات العمل ← تغيير كلمة المرور.</p>
+<p><a href="/admin">رجوع لإدارة السناتر</a></p></div></html>`);
+  }
+
   if (url.pathname === '/admin/create' && req.method === 'POST') {
     const body = await readJson(req);
     const centerName = String(body.center_name || '').trim();
@@ -438,7 +522,7 @@ button{width:100%;padding:11px;border:0;border-radius:9px;background:#2f7bd6;col
   }
 
   const rows = await store.listCenters();
-  const list = rows.map((r) => `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td><td>${r.users}</td><td>${new Date(r.created_at).toISOString().slice(0, 10)}</td></tr>`).join('');
+  const list = rows.map((r) => `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td><td>${r.users}</td><td>${new Date(r.created_at).toISOString().slice(0, 10)}</td><td><form method="post" action="/admin/reset-owner" onsubmit="return confirm('تعيين باسورد جديد لمالك السنتر ده؟')"><input type="hidden" name="center_id" value="${escapeHtml(r.id)}"><button type="submit" class="reset">باسورد جديد للمالك</button></form></td></tr>`).join('');
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>إدارة السناتر</title>
 <style>body{font-family:system-ui,sans-serif;background:#0f1b2b;color:#eaf2fb;padding:24px;margin:0}
@@ -447,9 +531,11 @@ td,th{border-bottom:1px solid #2a3b52;padding:8px;text-align:right;font-size:14p
 form{background:#16263a;padding:16px;border-radius:12px;max-width:760px}
 input{background:#0f1b2b;border:1px solid #2a3b52;color:#eaf2fb;padding:8px;border-radius:8px;margin:4px 0;width:100%}
 button{background:#2f7bd6;color:#fff;border:0;padding:10px 18px;border-radius:8px;font-weight:700;margin-top:8px}
+button.reset{background:#b4492b;padding:7px 12px;font-size:13px;margin:0}
+td form{margin:0}
 label{display:block;font-size:13px;margin-top:8px}</style>
 <h1>السناتر على النظام (${rows.length})</h1>
-<table><tr><th>الكود</th><th>الاسم</th><th>المستخدمين</th><th>تاريخ الإنشاء</th></tr>${list || '<tr><td colspan="4">لا يوجد سناتر بعد</td></tr>'}</table>
+<table><tr><th>الكود</th><th>الاسم</th><th>المستخدمين</th><th>تاريخ الإنشاء</th><th>إعادة تعيين</th></tr>${list || '<tr><td colspan="5">لا يوجد سناتر بعد</td></tr>'}</table>
 <h2>إنشاء سنتر جديد</h2>
 <form method="post" action="/admin/create">
 <label>اسم السنتر<input name="center_name" required></label>
