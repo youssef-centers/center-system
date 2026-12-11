@@ -165,8 +165,9 @@ function bar(p) {
 
 /** Full HTML page for the public report link. */
 export function renderReportPage(model, opts = {}) {
-  const design = String((opts && opts.design) || 'classic');
+  const design = String((opts && opts.design) || 'c');
   if (DESIGNS[design]) return DESIGNS[design](model);
+  if (design !== 'classic') return DESIGNS.c(model);
   const m = model;
   const initials = (m.center.name || 'SC').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
   const logo = m.center.logo

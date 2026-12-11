@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'backup-2026-12-11';
+const BUILD = 'report-default-c-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1172,7 +1172,7 @@ async function serveReport(req, res, url) {
     'X-Robots-Tag': 'noindex, nofollow',
     'Referrer-Policy': 'no-referrer',
   });
-  res.end(renderReportPage(model, { design: url.searchParams.get('design') || 'classic' }));
+  res.end(renderReportPage(model, { design: url.searchParams.get('design') || 'c' }));
 }
 
 /* ------------------------------------------------- per-centre app manifest */

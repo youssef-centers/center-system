@@ -48,13 +48,10 @@ function logoBlock(m, size, radius) {
 }
 
 function actions(design) {
-  const base = `?design=${encodeURIComponent(design)}`;
-  const other = ['a', 'b', 'c', 'classic'].filter((d) => d !== design);
+  // One design is the product now; the others stay reachable behind ?design= for us,
+  // but a parent opening the link should not be handed a design switcher.
   return `<div class="actions no-print">
     <button class="btn" onclick="window.print()">طباعة / حفظ PDF</button>
-    <span class="switch">تصميم تاني:
-      ${other.map((d) => `<a href="${base.replace(design, d)}">${{ classic: 'الحالي', a: 'شهادة', b: 'مينيمال', c: 'بلون السنتر' }[d]}</a>`).join('')}
-    </span>
   </div>`;
 }
 
