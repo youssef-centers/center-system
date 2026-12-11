@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'streaks-2026-12-12';
+const BUILD = 'makeups-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,6 +768,92 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
+  }
+
+  /* ---- make-up and one-to-one sessions, booked with a time ---- */
+  if (p === '/api/makeups' || /^\/api\/makeups\/[^/]+$/.test(p)) {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية إدارة حصص التعويض.' });
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+    const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
+    const studentOf = (id) => (doc.students || []).find((x) => x.id === id) || {};
+    const activeEnr = (id) => (doc.enrollments || []).filter((e) => e.student_id === id && e.status !== 'dropped');
+    const mine = (g) => user.role !== 'teacher' || g.teacher_id === user.id;
+    doc.makeups = doc.makeups || [];
+    const view = (m) => {
+      const st = studentOf(m.student_id);
+      const g = groupOf(m.group_id);
+      return Object.assign({}, m, { student_name: st.name || '', student_code: st.code || '', group_name: g.name || '',
+        guardian_phone: st.guardian_phone || '', is_today: m.date === today, past: String(m.date) < today });
+    };
+
+    if (p === '/api/makeups' && method === 'GET') {
+      const all = doc.makeups.filter((m) => mine(groupOf(m.group_id))).map(view);
+      const booked = all.filter((m) => m.status !== 'cancelled').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+      const owedMap = {};
+      (doc.attendanceRows || []).forEach((a) => {
+        if (a.status !== 'absent') return;
+        const d = String(a.session_date).slice(0, 10);
+        if (d > today || days(d, today) > 21) return;
+        const en = activeEnr(a.student_id).find((e) => (groupOf(e.group_id).name || '') === a.group_name);
+        if (!en || !mine(groupOf(en.group_id))) return;
+        const covered = doc.makeups.some((m) => m.student_id === a.student_id && m.group_id === en.group_id
+          && m.absence_date === d && m.status !== 'cancelled');
+        if (covered) return;
+        const key = a.student_id + '|' + en.group_id;
+        const row = owedMap[key] || (owedMap[key] = { student_id: a.student_id, group_id: en.group_id,
+          group_name: a.group_name || '', absences: 0, last_absent: d, absence_date: d });
+        row.absences += 1;
+        if (d > row.absence_date) { row.absence_date = d; row.last_absent = d; }
+      });
+      const owed = Object.keys(owedMap).map((k) => {
+        const r = owedMap[k];
+        const st = studentOf(r.student_id);
+        return Object.assign({ student_name: st.name || '', student_code: st.code || '', guardian_phone: st.guardian_phone || '' }, r);
+      });
+      return sendJson(res, 200, { date: today, booked, owed,
+        students: (doc.students || []).filter((x) => x.status !== 'archived').map((x) => ({ id: x.id, name: x.name, code: x.code })),
+        groups: (doc.groups || []).filter((g) => g.active !== 0 && mine(g)).map((g) => ({ id: g.id, name: g.name })) });
+    }
+
+    if (p === '/api/makeups' && method === 'POST') {
+      const st = studentOf(body.student_id);
+      if (!st.id) return sendJson(res, 400, { error: 'اختر الطالب أولًا.' });
+      const g = groupOf(body.group_id);
+      if (!g.id) return sendJson(res, 400, { error: 'اختر المجموعة أولًا.' });
+      const date = String(body.date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return sendJson(res, 400, { error: 'اختار تاريخ الحصة.' });
+      const time = String(body.time || '').slice(0, 5);
+      if (!/^\d{2}:\d{2}$/.test(time)) return sendJson(res, 400, { error: 'اختار وقت الحصة.' });
+      const type = body.type === 'one_to_one' ? 'one_to_one' : 'makeup';
+      const entry = { id: 'mku-' + Math.random().toString(36).slice(2, 10), student_id: st.id, group_id: g.id,
+        type, date, time, duration_min: Math.max(15, Math.min(240, Number(body.duration_min || 60))),
+        absence_date: String(body.absence_date || '').slice(0, 10) || null, note: String(body.note || '').trim(),
+        status: 'booked', created_at: new Date().toISOString(), created_by: user.name || user.username || '' };
+      doc.makeups.push(entry);
+      doc.audit = doc.audit || [];
+      doc.audit.unshift({ actor_name: entry.created_by, action: type === 'makeup' ? 'حجز حصة تعويض' : 'حجز حصة فردية',
+        entity_type: 'makeup', entity_id: entry.id, created_at: entry.created_at, before_json: null, after_json: null });
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, view(entry));
+    }
+
+    const m = /^\/api\/makeups\/([^/]+)$/.exec(p);
+    if (m && (method === 'PUT' || method === 'POST')) {
+      const entry = doc.makeups.find((x) => x.id === m[1]);
+      if (!entry) return sendJson(res, 404, { error: 'الحجز غير موجود.' });
+      const status = String(body.status || '');
+      if (['done', 'cancelled', 'booked'].indexOf(status) < 0) return sendJson(res, 400, { error: 'حالة غير معروفة.' });
+      entry.status = status;
+      entry.updated_at = new Date().toISOString();
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, view(entry));
+    }
+    if (m && method === 'DELETE') {
+      doc.makeups = doc.makeups.filter((x) => x.id !== m[1]);
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
   /* ---- how each teacher's groups are actually doing ---- */

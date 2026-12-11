@@ -2043,8 +2043,8 @@ const ICONS = {
 const ico = (name, cls) => '<span class="ico ' + (cls || '') + '">' + (ICONS[name] || ICONS.dashboard) + '</span>';
 
 const NAV = {
-  owner:[['dashboard','dashboard','الرئيسية'],['students','students','الطلاب'],['groups','groups','المجموعات'],['attendance','attendance','الحضور والغياب'],['grades','reports','إدخال الدرجات'],['finance','finance','التحصيل والمتأخرات'],['wallet','wallet','محافظ المعلمين'],['expenses','expenses','المصروفات'],['inventory','inventory','المخزون والجرد'],['users','users','المستخدمون'],['messages','messages','رسائل واتساب'],['audit','audit','سجل المراقبة'],['reports','reports','التقارير'],['settings','settings','الإعدادات']],
-  secretary:[['dashboard','dashboard','الرئيسية'],['students','students','الطلاب'],['groups','groups','المجموعات'],['attendance','attendance','الحضور والغياب'],['grades','reports','إدخال الدرجات'],['finance','finance','التحصيل والمتأخرات'],['wallet','wallet','محافظ المعلمين'],['expenses','expenses','المصروفات'],['inventory','inventory','المخزون والجرد'],['messages','messages','رسائل واتساب']],
+  owner:[['dashboard','dashboard','الرئيسية'],['students','students','الطلاب'],['groups','groups','المجموعات'],['attendance','attendance','الحضور والغياب'],['makeups','makeups','حصص التعويض'],['grades','reports','إدخال الدرجات'],['finance','finance','التحصيل والمتأخرات'],['wallet','wallet','محافظ المعلمين'],['expenses','expenses','المصروفات'],['inventory','inventory','المخزون والجرد'],['users','users','المستخدمون'],['messages','messages','رسائل واتساب'],['audit','audit','سجل المراقبة'],['reports','reports','التقارير'],['settings','settings','الإعدادات']],
+  secretary:[['dashboard','dashboard','الرئيسية'],['students','students','الطلاب'],['groups','groups','المجموعات'],['attendance','attendance','الحضور والغياب'],['makeups','makeups','حصص التعويض'],['grades','reports','إدخال الدرجات'],['finance','finance','التحصيل والمتأخرات'],['wallet','wallet','محافظ المعلمين'],['expenses','expenses','المصروفات'],['inventory','inventory','المخزون والجرد'],['messages','messages','رسائل واتساب']],
   teacher:[['dashboard','dashboard','الرئيسية'],['groups','groups','مجموعاتي'],['attendance','attendance','الحضور والغياب'],['wallet','wallet','محفظتي'],['grades','reports','إدخال الدرجات']],
   student:[['my-grades','trend','درجاتي']],
   parent:[['parent','parent','أبنائي']]
@@ -2113,6 +2113,7 @@ async function renderPage(){
       case 'students': html=await studentsPage(); break;
       case 'groups': html=await groupsPage(); break;
       case 'attendance': html=await attendancePage(); break;
+      case 'makeups': html=await (typeof makeupsPage==='function'?makeupsPage():attendancePage()); break;
       case 'finance': html=await financePage(); break;
       case 'expenses': html=await expensesPage(); break;
       case 'inventory': html=await inventoryPage(); break;
