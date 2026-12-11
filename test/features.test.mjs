@@ -186,6 +186,19 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- parent account statement ---- */
+  const stLink = await A('/api/report-link', { method: 'POST', body: { student_id: sid } });
+  check('the report link also hands back a statement link', stLink.status === 200 && !!stLink.data.statementUrl && stLink.data.statementUrl.indexOf('/s/') > -1, stLink.data);
+  const stToken = String(stLink.data.statementUrl).split('/s/')[1];
+  const stPage = await fetch(BASE + '/s/' + stToken);
+  const stHtml = await stPage.text();
+  check('the statement page renders', stPage.status === 200 && stHtml.indexOf('كشف حساب ولي الأمر') > -1, stPage.status);
+  check('it carries the student and the money totals', stHtml.indexOf('إجمالي الفواتير') > -1 && stHtml.indexOf('المتبقي') > -1, null);
+  check('it lists a real invoice number', stHtml.indexOf('INV-') > -1, null);
+  check('a bad statement token 404s', (await fetch(BASE + '/s/not-a-token')).status === 404);
+  const stRevoke = await A('/api/report-link/revoke', { method: 'POST', body: { student_id: sid } });
+  check('revoking closes the statement too', stRevoke.status === 200 && (await fetch(BASE + '/s/' + stToken)).status === 404);
+
   /* ---- subscriptions running out within a week ---- */
   const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
   const renewalGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة التجديد', teacher_id: teacher.data.id, weekdays: ['الخميس'], starts_at: '10:00', ends_at: '12:00', default_fee: 400, center_percent: 25 } });
