@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'tv-2026-12-12';
+const BUILD = 'tv2-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1788,7 +1788,7 @@ function tvModel(doc) {
 function renderTvPage(model) {
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const topRows = model.top.map((t, i) => '<tr><td class="rk">' + (i + 1) + '</td><td class="nm">' + esc(t.name) +
-    '<div class="sm">' + esc(t.code) + (t.grade ? ' · ' + esc(t.grade) : '') + '</div></td><td class="pc">' + t.pct + '%</td></tr>').join('');
+    '<div class="sm">' + esc(t.code) + (t.grade ? ' · ' + esc(t.grade) : '') + '</div></td><td class="pc"><span dir="ltr">' + t.pct + '%</span></td></tr>').join('');
   const absRows = model.absences.map((a) => '<li><strong>' + esc(a.name) + '</strong><span class="sm">' + esc(a.group_name) + '</span></li>').join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
@@ -1809,7 +1809,7 @@ li:last-child{border-bottom:0}li strong{font-weight:700}
 .empty{color:#9fb6cd;font-size:20px}
 footer{padding:14px 34px;color:#7f97ae;font-size:15px;display:flex;justify-content:space-between}
 </style></head><body>
-<header><h1>${esc(model.center_name)}</h1><div class="d">${esc(model.date)}${model.attendance_pct === null ? '' : ' · حضور النهاردة ' + model.attendance_pct + '%'}</div></header>
+<header><h1>${esc(model.center_name)}</h1><div class="d">${esc(model.date)}${model.attendance_pct === null ? '' : ' · حضور النهاردة <span dir="ltr">' + model.attendance_pct + '%</span>'}</div></header>
 <main>
 <section><h2>أوائل الطلبة</h2>${topRows ? '<table>' + topRows + '</table>' : '<p class="empty">مفيش درجات مسجلة لسه.</p>'}</section>
 <section><h2>غياب النهاردة (${model.absences.length})</h2>${absRows ? '<ul>' + absRows + '</ul>' : '<p class="empty">مفيش غياب متسجل النهاردة.</p>'}</section>
