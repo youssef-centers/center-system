@@ -18,7 +18,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'report-default-c-2026-12-11';
+const BUILD = 'leads-2026-12-11';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -483,6 +483,123 @@ async function handleApi(req, res, url) {
       }
       await store.saveCenter(center.id, doc);
       return sendJson(res, 200, maskSettings(next));
+    }
+  }
+
+  /* ---- new-student follow-up: leads, trials, who still has not enrolled ---- */
+  if (p === '/api/leads' || /^\/api\/leads\/[^/]+(\/convert)?$/.test(p)) {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة الطلاب الجدد.' });
+    const STATUS = ['new', 'contacted', 'trial', 'enrolled', 'lost'];
+    const today = doc.today || new Date().toISOString().slice(0, 10);
+    doc.leads = doc.leads || [];
+    const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+    const view = (l) => ({
+      ...l,
+      days_since_contact: l.last_contact ? days(String(l.last_contact).slice(0, 10), today) : null,
+      overdue: !!(l.next_follow_up && String(l.next_follow_up).slice(0, 10) < today && l.status !== 'enrolled' && l.status !== 'lost'),
+      due_today: !!(l.next_follow_up && String(l.next_follow_up).slice(0, 10) === today),
+    });
+
+    if (p === '/api/leads' && method === 'GET') {
+      const list = doc.leads.map(view).sort((a, b) => {
+        const rank = (x) => (x.status === 'enrolled' || x.status === 'lost' ? 2 : x.overdue ? 0 : 1);
+        return rank(a) - rank(b) || String(a.next_follow_up || '9999').localeCompare(String(b.next_follow_up || '9999'));
+      });
+      const counts = {};
+      STATUS.forEach((st) => { counts[st] = list.filter((l) => l.status === st).length; });
+      return sendJson(res, 200, {
+        leads: list, counts,
+        overdue: list.filter((l) => l.overdue).length,
+        due_today: list.filter((l) => l.due_today).length,
+        waiting: list.filter((l) => l.status !== 'enrolled' && l.status !== 'lost').length,
+        statuses: STATUS,
+      });
+    }
+
+    if (p === '/api/leads' && method === 'POST') {
+      const name = String(body.name || '').trim();
+      const phone = String(body.phone || '').trim();
+      if (name.length < 2) return sendJson(res, 400, { error: 'اكتب اسم الطالب.' });
+      if (phone.replace(/\D/g, '').length < 8) return sendJson(res, 400, { error: 'اكتب رقم تليفون صحيح.' });
+      const lead = {
+        id: 'lead-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        name, phone,
+        guardian_name: String(body.guardian_name || '').trim(),
+        source: String(body.source || 'call'),
+        note: String(body.note || '').trim(),
+        status: 'new',
+        last_contact: today,
+        next_follow_up: String(body.next_follow_up || ''),
+        created_at: new Date().toISOString(),
+        history: [{ at: new Date().toISOString(), text: 'اتسجل في المتابعة', by: user.name }],
+      };
+      doc.leads.unshift(lead);
+      doc.audit = doc.audit || [];
+      doc.audit.unshift({ actor_name: user.name, action: 'إضافة طالب جديد للمتابعة', entity_type: 'student', entity_id: lead.id, created_at: new Date().toISOString(), before_json: null, after_json: null });
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true, lead: view(lead) });
+    }
+
+    const mid = /^\/api\/leads\/([^/]+)/.exec(p);
+    const lead = mid ? doc.leads.find((l) => l.id === mid[1]) : null;
+    if (!lead) return sendJson(res, 404, { error: 'الطالب غير موجود في المتابعة.' });
+
+    if (mid && p.endsWith('/convert') && method === 'POST') {
+      if (lead.status === 'enrolled' && lead.student_id) return sendJson(res, 400, { error: 'الطالب ده اتسجل خلاص.' });
+      const engine2 = createEngine(doc, user.id, makeHooks({ passwordChanged: [], doc }));
+      let created;
+      try {
+        created = await engine2.api('/api/students', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: lead.name,
+            guardian_name: lead.guardian_name || 'ولي أمر ' + lead.name,
+            guardian_phone: lead.phone,
+            notes: lead.note || '',
+            groups: [],
+          }),
+        });
+      } catch (e) {
+        return sendJson(res, 400, { error: (e && e.message) || 'تعذر إنشاء ملف الطالب.' });
+      }
+      lead.status = 'enrolled';
+      lead.student_id = created.id;
+      lead.student_code = created.code;
+      lead.next_follow_up = '';
+      lead.history = lead.history || [];
+      lead.history.unshift({ at: new Date().toISOString(), text: 'اتحوّل لطالب بكود ' + created.code, by: user.name });
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true, student: { id: created.id, code: created.code, name: created.name }, lead: view(lead) });
+    }
+
+    if (method === 'POST') {
+      const before = lead.status;
+      if (body.status && STATUS.includes(body.status)) {
+        lead.status = body.status;
+        if (body.status !== before) {
+          lead.history = lead.history || [];
+          const label = { new: 'جديد', contacted: 'اتصلنا', trial: 'حضر تجريبي', enrolled: 'سجّل', lost: 'مش مهتم' };
+          lead.history.unshift({ at: new Date().toISOString(), text: 'الحالة بقت: ' + label[body.status], by: user.name });
+        }
+      }
+      if (typeof body.note === 'string' && body.note.trim() && body.note.trim() !== lead.note) {
+        lead.note = body.note.trim();
+        lead.history = lead.history || [];
+        lead.history.unshift({ at: new Date().toISOString(), text: 'ملاحظة: ' + lead.note, by: user.name });
+      }
+      if (typeof body.next_follow_up === 'string') lead.next_follow_up = body.next_follow_up;
+      if (body.touched) lead.last_contact = today;
+      if (body.name) lead.name = String(body.name).trim();
+      if (body.phone) lead.phone = String(body.phone).trim();
+      lead.updated_at = new Date().toISOString();
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true, lead: view(lead) });
+    }
+
+    if (method === 'DELETE') {
+      doc.leads = doc.leads.filter((l) => l.id !== lead.id);
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true });
     }
   }
 

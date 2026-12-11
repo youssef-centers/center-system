@@ -324,6 +324,9 @@ work = work.replace('</body>', '<script>\n' + GROUP_ADD + '\n</script>\n</body>'
 const TODAY_PANEL = fs.readFileSync('/downloads/center-system/tools/today-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + TODAY_PANEL + '\n</script>\n</body>');
 
+const LEADS_PAGE = fs.readFileSync('/downloads/center-system/tools/leads-page.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + LEADS_PAGE + '\n</script>\n</body>');
+
 /* ---------------- 5. split the bundle so the shell paints first ---------------- */
 // something on screen before the app script runs
 work = work.replace('<div id="app"></div>',
