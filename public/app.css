@@ -314,3 +314,11 @@ a.btn{text-decoration:none}
 
 /* the app is a real product now: the demo banner has nothing to say */
 .demo-banner{display:none!important}
+
+/* dense tables: never wrap a badge or a row action */
+.badge{white-space:nowrap}
+.actions,.row-actions{flex-wrap:nowrap}
+.data-table .actions .link-btn{white-space:nowrap}
+.data-table .actions{gap:10px}
+/* demo chrome a real centre does not need */
+.sidebar > .small.muted{display:none}

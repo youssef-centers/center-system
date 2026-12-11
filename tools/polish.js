@@ -98,7 +98,8 @@
       el.insertAdjacentHTML('afterbegin', '<span class="empty-ico">' + ico('inbox') + '</span>');
     });
 
-    main.querySelectorAll('.btn, .link-btn').forEach((b) => {
+    // only real buttons: row actions are dense and an icon there squeezes them
+    main.querySelectorAll('.btn').forEach((b) => {
       if (b.dataset.ic || b.querySelector('svg')) return;
       const label = (b.textContent || '').trim();
       if (!label || label.length > 26) return;
