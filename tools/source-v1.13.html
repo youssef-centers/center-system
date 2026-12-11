@@ -3071,7 +3071,7 @@ async function invoiceForm(studentId){
   <div class="field"><label>الفترة *</label><input name="period_label" id="inv-period" value="${h(MONTHS_AR[new Date().getMonth()]+' '+new Date().getFullYear())}"></div>
   <div class="field"><label>تاريخ الاستحقاق *</label><input name="due_date" id="inv-due" type="date" value="${TODAY_ISO}"></div>
   <div class="field span-2"><label>البنود *</label><div id="inv-items">${invRowHtml('subscription','اشتراك شهري','')}</div><button type="button" class="btn btn-ghost btn-sm" data-action="inv-add-row" style="margin-top:6px;align-self:flex-start">+ إضافة بند</button></div>
-  <div class="field span-2"><label>خصم (اختياري)</label><div class="inv-row" id="inv-discount-row"><input class="inv-d-label" id="inv-d-label" placeholder="اسم الخصم، مثال: خصم أخوات" aria-label="اسم الخصم"><input class="inv-d-value" id="inv-d-value" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="قيمة الخصم"><select class="inv-d-unit" id="inv-d-unit" aria-label="نوع الخصم"><option value="amount">جنيه</option><option value="percent">٪</option></select><button type="button" class="btn btn-secondary btn-sm" data-action="inv-add-discount">إضافة الخصم</button></div><p class="small muted" style="margin:6px 0 0">اكتب الاسم والقيمة، واختار جنيه أو نسبة من إجمالي البنود. الخصم بيظهر كبند لوحده والإجمالي بينزل قبل المتأخرات.</p></div>
+  <div class="field span-2"><label>خصم (اختياري)</label><div class="inv-disc-row" id="inv-discount-row"><input class="inv-d-label" id="inv-d-label" placeholder="اسم الخصم، مثال: خصم أخوات" aria-label="اسم الخصم"><input class="inv-d-value" id="inv-d-value" type="number" min="0" step="any" inputmode="decimal" placeholder="القيمة" aria-label="قيمة الخصم"><select class="inv-d-unit" id="inv-d-unit" aria-label="نوع الخصم"><option value="amount">جنيه</option><option value="percent">٪</option></select><button type="button" class="btn btn-secondary btn-sm" data-action="inv-add-discount">إضافة الخصم</button></div><p class="small muted" style="margin:6px 0 0">اكتب الاسم والقيمة، واختار جنيه أو نسبة من إجمالي البنود. الخصم بيظهر كبند لوحده والإجمالي بينزل قبل المتأخرات.</p></div>
   <div class="field span-2"><label class="inv-check"><input type="checkbox" id="inv-carry" data-amount="0" disabled> ترحيل المتأخرات السابقة <span id="inv-arrears" class="muted small">(اختر الطالب)</span></label></div>
   <div class="field span-2"><label>ملاحظات</label><input name="note" id="inv-note"></div></div><div class="notice" id="inv-total" style="margin-top:8px"></div></form>`;
   modal('إصدار فاتورة',body,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-invoice">إصدار الفاتورة</button>`);
@@ -3141,7 +3141,7 @@ function printDoc(id){
         if(!(raw>0)){toast('اكتب قيمة الخصم',true);return;}
         let amount=raw;
         if(unit==='percent'){
-          let base=0;$$('#invoice-form .inv-row').forEach(r=>{if(r.id==='inv-discount-row')return;const a=Number(r.querySelector('.inv-amt').value)||0;base+=r.querySelector('.inv-kind').value==='discount'?-a:a;});
+          let base=0;$$('#invoice-form .inv-row').forEach(r=>{const a=Number(r.querySelector('.inv-amt').value)||0;base+=r.querySelector('.inv-kind').value==='discount'?-a:a;});
           amount=Math.round(base*raw)/100;
           if(!(amount>0)){toast('إجمالي البنود صفر، مفيش حاجة تتخصم منها',true);return;}
           if(!$('#inv-d-label').value.trim())toast('الخصم ' + raw + '% = ' + amount + ' ج.م');
