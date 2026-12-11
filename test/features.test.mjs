@@ -231,6 +231,17 @@ try {
   const overTwo = await A('/api/students', { method: 'POST', body: { name: 'طالب فوق السعة 2', guardian_name: 'ولي أمر', guardian_phone: '01000000005', groups: [{ group_id: blockGroup.data.id, sessions: 4 }] } });
   check('going over capacity warns and still enrols', overTwo.status === 200 && (overTwo.data.warnings || []).length === 1, overTwo.data && overTwo.data.warnings);
 
+  const renFresh = await A('/api/renewals');
+  const freshRow = (renFresh.data.all || []).find((r) => r.student_id === pkgStudent.data.id && r.group_id === blockGroup.data.id);
+  check('a fresh block is not listed as needing renewal', !!freshRow && freshRow.due === false && freshRow.remaining_sessions === 4, freshRow);
+  for (let i = 6; i <= 9; i++) {
+    await A('/api/attendance/' + encodeURIComponent(blockGroup.data.id), { method: 'POST', body: { session_date: sDays(i), records: [{ student_id: pkgStudent.data.id, status: 'present' }] } });
+  }
+  const renDone = await A('/api/renewals');
+  const doneRow = (renDone.data.all || []).find((r) => r.student_id === pkgStudent.data.id && r.group_id === blockGroup.data.id);
+  check('a used-up block is listed as needing renewal', !!doneRow && doneRow.due === true && doneRow.remaining_sessions === 0, doneRow);
+  check('the renewal row says how many sessions the block had', !!doneRow && doneRow.sessions_bought === 4, doneRow && doneRow.sessions_bought);
+
   /* ---- month against month ---- */
   const cmp = await A('/api/compare');
   check('compare answers with both months', cmp.status === 200 && !!cmp.data.this_month && !!cmp.data.last_month, cmp.data && cmp.data.this_month);
