@@ -59,7 +59,9 @@
   const _dashboard = dashboardPage;
   dashboardPage = async function () {
     const html = await _dashboard();
-    setTimeout(paint, 0);
+    // Let today's sessions and the renewals panel place themselves first, so the
+    // order on the page is always the same: sessions, renewals, then this.
+    setTimeout(paint, 400);
     return html;
   };
 })();
