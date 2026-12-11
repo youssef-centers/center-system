@@ -359,6 +359,22 @@ try {
   const exmGrades = await A('/api/grades?group_id=' + encodeURIComponent(boardGroup.data.id) + '&month=' + todayIso.slice(0, 7));
   check('the score lands in the grade record', (exmGrades.data.grades || []).some((g) => g.student_id === boardStudent.data.id && g.score === 2 && g.max_score === 2), exmGrades.data && exmGrades.data.grades);
 
+  /* ---- notes and call log on a student ---- */
+  const noteEmpty = await A('/api/students/' + sid + '/notes');
+  check('the notes panel answers empty for a new student', noteEmpty.status === 200 && (noteEmpty.data.notes || []).length === 0, noteEmpty.data && noteEmpty.data.counts);
+  const noteAdd = await A('/api/students/' + sid + '/notes', { method: 'POST', body: { kind: 'note', text: 'ولي الأمر طلب تأجيل الدفعة' } });
+  check('a note can be saved', noteAdd.status === 200 && noteAdd.data.kind === 'note', noteAdd.data);
+  const callAdd = await A('/api/students/' + sid + '/notes', { method: 'POST', body: { kind: 'call', text: 'اتصلت بولي الأمر', outcome: 'وافق يدفع السبت', next_follow_up: todayIso } });
+  check('a call can be logged with its outcome', callAdd.status === 200 && callAdd.data.outcome === 'وافق يدفع السبت' && callAdd.data.next_follow_up === todayIso, callAdd.data);
+  const noteBad = await A('/api/students/' + sid + '/notes', { method: 'POST', body: { kind: 'note', text: '   ' } });
+  check('an empty note is refused', noteBad.status === 400, noteBad.data);
+  const noteList = await A('/api/students/' + sid + '/notes');
+  check('both entries show on the file', (noteList.data.notes || []).length === 2 && noteList.data.counts.calls === 1, noteList.data && noteList.data.counts);
+  check('the last call is called out', !!noteList.data.last_call && noteList.data.last_call.text === 'اتصلت بولي الأمر', noteList.data.last_call);
+  const noteDel = await A('/api/students/' + sid + '/notes?id=' + noteAdd.data.id, { method: 'DELETE' });
+  const noteAfter = await A('/api/students/' + sid + '/notes');
+  check('a note can be removed', noteDel.status === 200 && (noteAfter.data.notes || []).length === 1, noteAfter.data && noteAfter.data.notes.length);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);

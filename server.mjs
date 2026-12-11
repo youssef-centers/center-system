@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'exams-2026-12-12';
+const BUILD = 'notes-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -768,6 +768,40 @@ async function handleApi(req, res, url) {
       open: sessions.filter((s) => s.state === 'open' || s.state === 'partial').length,
       closed: sessions.filter((s) => s.state === 'closed').length,
     });
+  }
+
+  /* ---- notes and a call log on every student ---- */
+  const noteMatch = /^\/api\/students\/([^/]+)\/notes$/.exec(p);
+  if (noteMatch) {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية ملاحظات الطلاب.' });
+    const st = (doc.students || []).find((x) => x.id === noteMatch[1]);
+    if (!st) return sendJson(res, 404, { error: 'الطالب غير موجود.' });
+    doc.student_notes = doc.student_notes || [];
+    const mineNotes = doc.student_notes.filter((n) => n.student_id === st.id)
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    if (method === 'GET') {
+      const lastCall = mineNotes.filter((n) => n.kind === 'call')[0] || null;
+      return sendJson(res, 200, { student: { id: st.id, name: st.name || '', code: st.code || '', guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '' },
+        notes: mineNotes, last_call: lastCall,
+        counts: { notes: mineNotes.filter((n) => n.kind === 'note').length, calls: mineNotes.filter((n) => n.kind === 'call').length } });
+    }
+    if (method === 'POST') {
+      const kind = body.kind === 'call' ? 'call' : 'note';
+      const text = String(body.text || '').trim();
+      if (!text) return sendJson(res, 400, { error: 'اكتب الملاحظة أو نتيجة المكالمة.' });
+      const entry = { id: 'nt-' + Math.random().toString(36).slice(2, 10), student_id: st.id, kind, text,
+        outcome: kind === 'call' ? String(body.outcome || '').trim() : '', next_follow_up: String(body.next_follow_up || '').slice(0, 10) || null,
+        at: new Date().toISOString(), by: user.name || user.username || '' };
+      doc.student_notes.push(entry);
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, entry);
+    }
+    if (method === 'DELETE') {
+      const id = url.searchParams.get('id') || '';
+      doc.student_notes = doc.student_notes.filter((n) => !(n.student_id === st.id && n.id === id));
+      await store.saveCenter(center.id, doc);
+      return sendJson(res, 200, { ok: true });
+    }
   }
 
   /* ---- multiple-choice exams that grade themselves ---- */
