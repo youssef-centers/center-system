@@ -37,7 +37,8 @@ out.push(['group created', group.status, group.data && group.data.billing_cycle]
 const student = await A('/api/students', { method: 'POST', body: { name: 'طالب 8 حصص', guardian_name: 'ولي الأمر', guardian_phone: '01000000001' } });
 out.push(['student created', student.status, student.data && student.data.code]);
 
-const enr = await A('/api/groups/' + encodeURIComponent(group.data.id) + '/students', { method: 'POST', body: { student_ids: [student.data.id] } });
+const days = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+const enr = await A('/api/groups/' + encodeURIComponent(group.data.id) + '/students', { method: 'POST', body: { student_ids: [student.data.id], start_date: days(45) } });
 out.push(['enrolled', enr.status, enr.data && enr.data.added]);
 
 const readState = async (label) => {
@@ -55,14 +56,14 @@ const readState = async (label) => {
 
 await readState('before any session');
 
-const days = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
-for (let i = 1; i <= 3; i++) {
-  const mark = await A('/api/attendance/' + encodeURIComponent(group.data.id), { method: 'POST', body: { session_date: days(10 - i), records: [{ student_id: student.data.id, status: 'present' }] } });
+const SESSIONS = Number(process.argv[2] || 3);
+for (let i = 1; i <= SESSIONS; i++) {
+  const mark = await A('/api/attendance/' + encodeURIComponent(group.data.id), { method: 'POST', body: { session_date: days(40 - i * 3), records: [{ student_id: student.data.id, status: 'present' }] } });
   out.push(['mark session ' + i + ' present', mark.status, mark.data && mark.data.saved]);
   await readState('after session ' + i);
 }
 
-const absent = await A('/api/attendance/' + encodeURIComponent(group.data.id), { method: 'POST', body: { session_date: days(3), records: [{ student_id: student.data.id, status: 'absent' }] } });
+const absent = await A('/api/attendance/' + encodeURIComponent(group.data.id), { method: 'POST', body: { session_date: days(42), records: [{ student_id: student.data.id, status: 'absent' }] } });
 out.push(['mark one session absent', absent.status, absent.data && absent.data.saved]);
 await readState('after an absence');
 

@@ -186,6 +186,51 @@ try {
   const keepToken = await A('/api/settings', { method: 'POST', body: { wa_token: '', wa_phone_id: '123456' } });
   check('empty token field keeps the saved one', keepToken.data.wa_token_set === true, keepToken.data);
 
+  /* ---- session blocks: buying a package and the hard stop ---- */
+  const blockGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة الباقات', teacher_id: teacher.data.id, weekdays: ['السبت'], starts_at: '09:00', ends_at: '11:00', default_fee: 200, session_fee: 50, capacity: 2, center_percent: 25, billing_cycle: '8_sessions' } });
+  check('a group keeps a monthly price, a session price and a capacity', blockGroup.status === 200 && blockGroup.data.session_fee === 50 && blockGroup.data.capacity === 2 && blockGroup.data.package_open === true, blockGroup.data);
+  check('seats left is computed from capacity', blockGroup.data.seats_left === 2, blockGroup.data.seats_left);
+
+  const noPriceGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة بلا سعر حصة', teacher_id: teacher.data.id, weekdays: ['الأحد'], starts_at: '09:00', ends_at: '11:00', default_fee: 200, center_percent: 25 } });
+  check('a group without a session price closes the package flow', noPriceGroup.data.package_open === false, noPriceGroup.data);
+  const badPackage = await A('/api/students', { method: 'POST', body: { name: 'طالب بلا سعر', guardian_name: 'ولي أمر', guardian_phone: '01000000002', groups: [{ group_id: noPriceGroup.data.id, sessions: 4 }] } });
+  check('buying a package on a group with no session price is refused', badPackage.status === 400, badPackage.data);
+
+  const pkgStudent = await A('/api/students', { method: 'POST', body: { name: 'طالب باقة', guardian_name: 'ولي الأمر', guardian_phone: '01000000003', groups: [{ group_id: blockGroup.data.id, sessions: 4 }] } });
+  check('a student can be enrolled with a package of 4 sessions', pkgStudent.status === 200, pkgStudent.data);
+  const pkgProfile = await A('/api/students/' + pkgStudent.data.id);
+  const pkgEnr = (pkgProfile.data.groups || [])[0];
+  check('the package price is sessions x session price', pkgEnr && Number(pkgEnr.fee) === 200, pkgEnr && pkgEnr.fee);
+  check('the block starts at 4 bought and none used', pkgEnr && pkgEnr.block && pkgEnr.block.bought === 4 && pkgEnr.block.used === 0 && pkgEnr.block.exhausted === false, pkgEnr && pkgEnr.block);
+
+  const sDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  for (let i = 1; i <= 3; i++) {
+    await A('/api/attendance/' + encodeURIComponent(blockGroup.data.id), { method: 'POST', body: { session_date: sDays(i), records: [{ student_id: pkgStudent.data.id, status: 'present' }] } });
+  }
+  const afterThree = (await A('/api/students/' + pkgStudent.data.id)).data.groups[0].block;
+  check('three recorded sessions leave one', afterThree.used === 3 && afterThree.remaining === 1 && !afterThree.exhausted, afterThree);
+
+  await A('/api/attendance/' + encodeURIComponent(blockGroup.data.id), { method: 'POST', body: { session_date: sDays(4), records: [{ student_id: pkgStudent.data.id, status: 'absent' }] } });
+  const afterFour = (await A('/api/students/' + pkgStudent.data.id)).data.groups[0].block;
+  check('an absence consumes the last session', afterFour.used === 4 && afterFour.remaining === 0 && afterFour.exhausted === true, afterFour);
+
+  const attRows = await A('/api/attendance/' + encodeURIComponent(blockGroup.data.id) + '?session_date=' + sDays(5));
+  const flagged = (attRows.data || []).find((r) => r.student_id === pkgStudent.data.id);
+  check('the register flags a student outside his block instead of refusing', flagged && flagged.outside_block === true, flagged);
+  const stillSaved = await A('/api/attendance/' + encodeURIComponent(blockGroup.data.id), { method: 'POST', body: { session_date: sDays(5), records: [{ student_id: pkgStudent.data.id, status: 'present' }] } });
+  check('attendance is still recorded after the block runs out', stillSaved.status === 200 && stillSaved.data.saved === 1, stillSaved.data);
+
+  const renewed = await A('/api/students/' + pkgStudent.data.id, { method: 'PUT', body: { name: 'طالب باقة', guardian_name: 'ولي الأمر', guardian_phone: '01000000003', groups: [{ group_id: blockGroup.data.id, sessions: 4 }] } });
+  check('a renewal is accepted', renewed.status === 200, renewed.data);
+  const afterRenew = (await A('/api/students/' + pkgStudent.data.id)).data.groups[0].block;
+  check('a renewal starts a fresh block from zero, no carry over', afterRenew.bought === 4 && afterRenew.used === 0 && afterRenew.exhausted === false, afterRenew);
+
+  const overOne = await A('/api/students', { method: 'POST', body: { name: 'طالب فوق السعة', guardian_name: 'ولي أمر', guardian_phone: '01000000004', groups: [{ group_id: blockGroup.data.id, sessions: 4 }] } });
+  check('a student still goes into a full group', overOne.status === 200, overOne.data && overOne.data.warnings);
+  check('the full group did not warn before it was full', (overOne.data.warnings || []).length === 0, overOne.data.warnings);
+  const overTwo = await A('/api/students', { method: 'POST', body: { name: 'طالب فوق السعة 2', guardian_name: 'ولي أمر', guardian_phone: '01000000005', groups: [{ group_id: blockGroup.data.id, sessions: 4 }] } });
+  check('going over capacity warns and still enrols', overTwo.status === 200 && (overTwo.data.warnings || []).length === 1, overTwo.data && overTwo.data.warnings);
+
   /* ---- month against month ---- */
   const cmp = await A('/api/compare');
   check('compare answers with both months', cmp.status === 200 && !!cmp.data.this_month && !!cmp.data.last_month, cmp.data && cmp.data.this_month);
@@ -361,7 +406,7 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 7, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 10, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
   check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 3, invoicesAfter.data && invoicesAfter.data.length);
 

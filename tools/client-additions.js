@@ -355,4 +355,15 @@
       await loadWa();
     } catch (err) { toast(err.message, true); }
   });
+
+  /* ---- typing a package of sessions fills the fee with sessions x session price ---- */
+  document.addEventListener('input', function (e) {
+    const inp = e.target.closest ? e.target.closest('.en-sessions') : null;
+    if (!inp) return;
+    const gid = inp.getAttribute('data-group');
+    const rate = Number(inp.getAttribute('data-rate') || 0);
+    const n = Number(inp.value || 0);
+    const feeField = document.querySelector('.en-fee[data-group="' + gid + '"]');
+    if (feeField && rate > 0 && n > 0) feeField.value = String(rate * n);
+  });
 })();

@@ -119,6 +119,8 @@ function createEngine(DB, sessionId, hooks) {
       if (g.center_percent === undefined) g.center_percent = null;
       if (!g.name) g.name = 'مجموعة';
       if (g.default_fee === undefined || isNaN(Number(g.default_fee))) g.default_fee = 0;
+      if (g.session_fee === undefined) g.session_fee = null;
+      if (g.capacity === undefined || isNaN(Number(g.capacity))) g.capacity = 0;
     });
     DB.students.forEach((s) => {
       if (!s || typeof s !== 'object') return;
@@ -130,6 +132,17 @@ function createEngine(DB, sessionId, hooks) {
       if (isNaN(Number(e.fee))) e.fee = 0;
       if (isNaN(Number(e.discount))) e.discount = 0;
       if (!e.status) e.status = 'active';
+      if (e.sessions_bought === undefined) e.sessions_bought = null;
+      if (e.sessions_fee === undefined) e.sessions_fee = null;
+      if (e.block_started_at === undefined) e.block_started_at = null;
+      if (e.block_started_ts === undefined) e.block_started_ts = null;
+      // Legacy: billed "every 8 sessions" with no recorded purchase starts a fresh
+      // block of 8 from today, and says so on the file.
+      if (e.sessions_bought === null && e.billing_cycle === '8_sessions') {
+        e.sessions_bought = 8;
+        e.block_started_at = DB.today;
+        e.block_note = 'اتحسبت 8 حصص من ' + DB.today + ' لأن عدد الحصص القديم مش مسجل.';
+      }
     });
     DB.invoices.forEach((i) => {
       if (!i || typeof i !== 'object') return;
@@ -419,14 +432,65 @@ function createEngine(DB, sessionId, hooks) {
   const groupById = (id) => DB.groups.find((g) => g.id === id) || {};
   const studentById = (id) => DB.students.find((s) => s.id === id);
 
+  // ---------- session blocks: how many sessions a student bought and how many are gone
+  function sessionsUsedFor(en) {
+    if (!en || en.sessions_bought == null) return 0;
+    const g = DB.groups.find((x) => x.id === en.group_id) || {};
+    const from = String(en.block_started_at || en.start_date || '').slice(0, 10);
+    const fromTs = en.block_started_ts || null;
+    const seen = {};
+    (DB.attendanceRows || []).forEach((a) => {
+      if (a.student_id !== en.student_id) return;
+      if (a.group_name !== g.name) return;
+      if (!a.status) return;
+      if (String(a.session_date).slice(0, 10) < from) return;
+      if (fromTs && a.created_at && String(a.created_at) < fromTs) return;
+      seen[String(a.session_date).slice(0, 10)] = 1;
+    });
+    return Object.keys(seen).length;
+  }
+  function capacityWarnings(groupIds) {
+    const seen = {}; const out = [];
+    (groupIds || []).forEach((gid) => {
+      if (seen[gid]) return; seen[gid] = 1;
+      const g = DB.groups.find((x) => x.id === gid);
+      if (!g) return;
+      const cap = Number(g.capacity || 0);
+      if (!cap) return;
+      const taken = DB.enrollments.filter((e) => e.group_id === gid && e.status === 'active').length;
+      if (taken > cap) out.push('المجموعة «' + g.name + '» وصلت السعة: ' + taken + ' من ' + cap + '. الطالب اتسجل برضه.');
+    });
+    return out;
+  }
+  function blockState(en) {
+    if (!en || en.sessions_bought == null) return null;
+    const used = sessionsUsedFor(en);
+    const bought = Number(en.sessions_bought) || 0;
+    return { bought: bought, used: used, remaining: Math.max(0, bought - used), exhausted: used >= bought,
+      started_at: en.block_started_at || en.start_date || null, note: en.block_note || '' };
+  }
+  function packageFrom(body, en) {
+    const g = DB.groups.find((x) => x.id === en.group_id) || {};
+    const raw = en.sessions == null || en.sessions === '' ? null : Number(en.sessions);
+    if (raw == null) return { sessions_bought: null, sessions_fee: null, block_started_at: null, block_started_ts: null };
+    if (!(raw > 0)) throw new Error('عدد الحصص لازم يكون أكبر من صفر.');
+    if (!(Number(g.session_fee) > 0)) throw new Error('المجموعة «' + (g.name || '') + '» مش متسعّر لها سعر حصة، فمينفعش نبيع باقة عليها.');
+    return { sessions_bought: raw, sessions_fee: Number(g.session_fee), block_started_at: DB.today,
+      block_started_ts: new Date().toISOString(), block_note: '' };
+  }
   function groupView(g) {
+    const taken = DB.enrollments.filter((e) => e.group_id === g.id && e.status === 'active').length;
     const days = daysOf(g);
     return Object.assign({}, g, {
       weekdays: days,
       weekday: days[0],
       days_label: days.join('، '),
       teacher_name: g.teacher_name || (DB.teachers.find((t) => t.id === g.teacher_id) || {}).name || null,
-      student_count: DB.enrollments.filter((e) => e.group_id === g.id && e.status === 'active').length,
+      student_count: taken,
+      session_fee: g.session_fee == null ? null : Number(g.session_fee),
+      capacity: Number(g.capacity || 0),
+      seats_left: Number(g.capacity || 0) ? Math.max(0, Number(g.capacity) - taken) : null,
+      package_open: Number(g.session_fee || 0) > 0,
     });
   }
 
@@ -469,6 +533,7 @@ function createEngine(DB, sessionId, hooks) {
         teacher_name: g.teacher_name || (DB.teachers.find((t) => t.id === g.teacher_id) || {}).name || null,
         days_label: days.join('، '),
         net_fee: hideMoney ? null : Math.max(0, Number(e.fee) - Number(e.discount)),
+        block: blockState(e),
         student_count: DB.enrollments.filter((x) => x.group_id === e.group_id && x.status === 'active').length,
       };
     }).sort((a, b) => (a.status === b.status ? a.group_name.localeCompare(b.group_name, 'ar')
@@ -536,12 +601,19 @@ function createEngine(DB, sessionId, hooks) {
   function attendanceRowsFor(groupId, date) {
     const g = groupById(groupId);
     const sessions = DB.sessions[groupId] || {};
-    if (sessions[date]) return clone(sessions[date]);
+    const outside = {};
+    DB.enrollments.filter((e) => e.group_id === groupId).forEach((e) => {
+      const b = blockState(e);
+      if (b && b.exhausted) outside[e.student_id] = b;
+    });
+    const mark = (row) => Object.assign(row, { outside_block: !!outside[row.student_id],
+      block: outside[row.student_id] || null });
+    if (sessions[date]) return clone(sessions[date]).map(mark);
     return DB.enrollments.filter((e) => e.group_id === groupId && e.status === 'active').map((e) => {
       const s = studentById(e.student_id) || {};
       return { student_id: e.student_id, code: s.code, name: s.name, enrollment_id: e.enrollment_id,
         status: '', note: '' };
-    }).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    }).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar')).map(mark);
   }
 
   // ---------- grades: exam scores per student, entered by the teacher or the office
@@ -904,6 +976,8 @@ function createEngine(DB, sessionId, hooks) {
         teacher_name: (DB.teachers.find((t) => t.id === body.teacher_id) || {}).name || null,
         weekdays: days, weekday: days[0], starts_at: body.starts_at, ends_at: body.ends_at,
         room: body.room || '', default_fee: Number(body.default_fee || 0), center_percent: walletRateValue(body.center_percent),
+        session_fee: (body.session_fee === '' || body.session_fee == null) ? null : Number(body.session_fee),
+        capacity: Number(body.capacity || 0),
         billing_cycle: body.billing_cycle || 'monthly', active: 1,
       };
       DB.groups.push(g);
@@ -922,6 +996,8 @@ function createEngine(DB, sessionId, hooks) {
         teacher_name: (DB.teachers.find((t) => t.id === body.teacher_id) || {}).name || null,
         weekdays: days.length ? days : daysOf(g), starts_at: body.starts_at, ends_at: body.ends_at,
         room: body.room || '', default_fee: Number(body.default_fee || 0), center_percent: walletRateValue(body.center_percent),
+        session_fee: (body.session_fee === '' || body.session_fee == null) ? null : Number(body.session_fee),
+        capacity: Number(body.capacity || 0),
         billing_cycle: body.billing_cycle || 'monthly',
       });
       g.weekday = daysOf(g)[0];
@@ -943,13 +1019,18 @@ function createEngine(DB, sessionId, hooks) {
         notes: body.notes || '', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
       };
       DB.students.push(s);
-      (body.groups || []).forEach((en) => DB.enrollments.push({
-        enrollment_id: nid('enr'), student_id: s.id, group_id: en.group_id, fee: Number(en.fee || 0),
-        discount: Number(en.discount || 0), billing_cycle: en.billing_cycle || 'monthly',
-        status: 'active', start_date: DB.today }));
+      (body.groups || []).forEach((en) => {
+        const pkg = packageFrom(body, en);
+        const fee = pkg.sessions_bought ? pkg.sessions_bought * pkg.sessions_fee : Number(en.fee || 0);
+        DB.enrollments.push(Object.assign({
+          enrollment_id: nid('enr'), student_id: s.id, group_id: en.group_id, fee: fee,
+          discount: Number(en.discount || 0),
+          billing_cycle: pkg.sessions_bought ? '8_sessions' : (en.billing_cycle || 'monthly'),
+          status: 'active', start_date: DB.today }, pkg));
+      });
       DB.audit.unshift({ actor_name: actorName(), action: 'تسجيل طالب', entity_type: 'student',
         entity_id: s.id, created_at: new Date().toISOString(), before_json: null, after_json: null });
-      return Promise.resolve(clone(s));
+      return Promise.resolve(Object.assign(clone(s), { warnings: capacityWarnings((body.groups || []).map((en) => en.group_id)) }));
     }
     if (/^\/api\/students\/[^/]+$/.test(p) && method === 'PUT') {
       canManage();
@@ -964,14 +1045,32 @@ function createEngine(DB, sessionId, hooks) {
       DB.enrollments = DB.enrollments.filter((e) => e.student_id !== s.id || keep.has(e.group_id));
       (body.groups || []).forEach((en) => {
         const old = DB.enrollments.find((e) => e.student_id === s.id && e.group_id === en.group_id);
-        if (old) { old.fee = Number(en.fee || 0); old.discount = Number(en.discount || 0); old.billing_cycle = en.billing_cycle; }
-        else DB.enrollments.push({ enrollment_id: nid('enr'), student_id: s.id, group_id: en.group_id,
-          fee: Number(en.fee || 0), discount: Number(en.discount || 0),
-          billing_cycle: en.billing_cycle || 'monthly', status: 'active', start_date: DB.today });
+        const pkg = packageFrom(body, en);
+        if (old) {
+          old.discount = Number(en.discount || 0);
+          if (pkg.sessions_bought) {
+            old.sessions_bought = pkg.sessions_bought;
+            old.sessions_fee = pkg.sessions_fee;
+            old.block_started_at = pkg.block_started_at;
+            old.block_started_ts = pkg.block_started_ts;
+            old.block_note = '';
+            old.billing_cycle = '8_sessions';
+            old.fee = pkg.sessions_bought * pkg.sessions_fee;
+          } else if (en.sessions === '' || en.sessions == null) {
+            if (en.fee != null) old.fee = Number(en.fee || 0);
+            if (en.billing_cycle) old.billing_cycle = en.billing_cycle;
+          }
+        } else {
+          const fee = pkg.sessions_bought ? pkg.sessions_bought * pkg.sessions_fee : Number(en.fee || 0);
+          DB.enrollments.push(Object.assign({ enrollment_id: nid('enr'), student_id: s.id, group_id: en.group_id,
+            fee: fee, discount: Number(en.discount || 0),
+            billing_cycle: pkg.sessions_bought ? '8_sessions' : (en.billing_cycle || 'monthly'),
+            status: 'active', start_date: DB.today }, pkg));
+        }
       });
       DB.audit.unshift({ actor_name: actorName(), action: 'تعديل بيانات طالب', entity_type: 'student',
         entity_id: s.id, created_at: new Date().toISOString(), before_json: null, after_json: null });
-      return Promise.resolve(clone(s));
+      return Promise.resolve(Object.assign(clone(s), { warnings: capacityWarnings((body.groups || []).map((en) => en.group_id)) }));
     }
     if (/^\/api\/attendance\/[^/]+$/.test(p) && method === 'POST') {
       const actor = requireUser();
@@ -998,7 +1097,7 @@ function createEngine(DB, sessionId, hooks) {
       DB.attendanceRows = DB.attendanceRows.filter((a) => !(a.group_name === g.name && a.session_date === date));
       merged.forEach((r) => {
         if (r.status) DB.attendanceRows.unshift({ student_id: r.student_id, session_date: date,
-          group_name: g.name, status: r.status, note: r.note || '' });
+          group_name: g.name, status: r.status, note: r.note || '', created_at: new Date().toISOString() });
       });
       const links = merged.filter((r) => r.status === 'absent').map((r) => {
         const s = studentById(r.student_id) || {};
