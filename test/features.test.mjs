@@ -309,6 +309,22 @@ try {
   check('the absence is owed as a make-up session', !!mkRow && mkRow.absences === 1, mkRow);
   check('the board totals the money owed', board.data.counts.dues_total >= 250, board.data.counts);
 
+  /* ---- three absences in a row ---- */
+  const streakStudent = await A('/api/students', { method: 'POST', body: { name: 'طالب غياب متكرر', guardian_name: 'ولي متكرر', guardian_phone: '01000000007', groups: [{ group_id: boardGroup.data.id, fee: 250 }] } });
+  const dayBack = (n) => new Date(new Date(todayIso + 'T00:00:00Z').getTime() - n * 86400000).toISOString().slice(0, 10);
+  const markStreak = (date, status) => A('/api/attendance/' + encodeURIComponent(boardGroup.data.id), { method: 'POST', body: { session_date: date, records: [{ student_id: streakStudent.data.id, status: status }] } });
+  await markStreak(dayBack(3), 'absent');
+  await markStreak(dayBack(2), 'absent');
+  const afterTwoAbs = await A('/api/today-board');
+  check('two absences in a row is not a streak yet', !(afterTwoAbs.data.streaks || []).some((r) => r.student_id === streakStudent.data.id), afterTwoAbs.data.streaks);
+  await markStreak(dayBack(1), 'absent');
+  const afterThreeAbs = await A('/api/today-board');
+  const streakRow = (afterThreeAbs.data.streaks || []).find((r) => r.student_id === streakStudent.data.id);
+  check('three absences in a row raise a streak alert', !!streakRow && streakRow.streak === 3, streakRow);
+  await markStreak(dayBack(1), 'present');
+  const afterPresent = await A('/api/today-board');
+  check('attending again clears the streak', !(afterPresent.data.streaks || []).some((r) => r.student_id === streakStudent.data.id), afterPresent.data.streaks);
+
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
   check('a lead can be added', leadAdd.status === 200 && leadAdd.data.lead.id, leadAdd.data);
@@ -445,7 +461,7 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 11, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 12, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
   check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 4, invoicesAfter.data && invoicesAfter.data.length);
 
