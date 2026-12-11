@@ -1,6 +1,16 @@
 window.__DEFAULT_BRAND={manifest:document.querySelector('link[rel=manifest]').getAttribute('href'),i192:document.querySelector('link[rel=icon]').getAttribute('href'),a180:document.querySelector('link[rel=apple-touch-icon]').getAttribute('href')};
 ;
 
+/* The brand block always comes from the centre's own settings. Signed out there is
+   no centre yet, so it shows the product mark instead of a made-up centre name. */
+window.brandInitials = function () {
+  var s = (window.DEMO && window.DEMO.getSettings && window.DEMO.getSettings()) || {};
+  var name = String(s.center_name || '').trim();
+  if (!name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:58%;height:58%"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V9.5l6.5-4 6.5 4v11"/><path d="M9.5 20.5v-5h5v5"/></svg>';
+  }
+  return name.split(/s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('');
+};
 /* Server-backed API: same calls the app always made, now over HTTP. */
 window.DEMO = (function () {
   let settings = {};
@@ -1692,18 +1702,6 @@ boot();
     user: S('<circle cx="12" cy="8" r="3.4"/><path d="M5.5 20c0-3.4 2.9-6.1 6.5-6.1s6.5 2.7 6.5 6.1"/>')
   });
 
-
-/* The brand block always comes from the centre's own settings. Signed out there is
-   no centre yet, so it shows the product mark instead of a made-up centre name. */
-window.brandInitials = function () {
-  const s = (window.DEMO && window.DEMO.getSettings && window.DEMO.getSettings()) || {};
-  const name = String(s.center_name || (window.state && window.state.center && window.state.center.name) || '').trim();
-  if (!name) {
-    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:58%;height:58%"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V9.5l6.5-4 6.5 4v11"/><path d="M9.5 20.5v-5h5v5"/></svg>';
-  }
-  const parts = name.split(/\s+/).filter(Boolean).slice(0, 2);
-  return parts.map((w) => w[0]).join('');
-};
 
   const PAGE_ICON = {
     dashboard: 'dashboard', students: 'students', student: 'students', groups: 'groups',

@@ -130,6 +130,16 @@ must(labelsStart > 0 && labelsEnd > labelsStart + 2, 'entity labels');
 const entityLabels = block.slice(labelsStart, labelsEnd).replace(/^ {2}/gm, '');
 
 const SHIM = `<script>
+/* The brand block always comes from the centre's own settings. Signed out there is
+   no centre yet, so it shows the product mark instead of a made-up centre name. */
+window.brandInitials = function () {
+  var s = (window.DEMO && window.DEMO.getSettings && window.DEMO.getSettings()) || {};
+  var name = String(s.center_name || '').trim();
+  if (!name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:58%;height:58%"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V9.5l6.5-4 6.5 4v11"/><path d="M9.5 20.5v-5h5v5"/></svg>';
+  }
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0]; }).join('');
+};
 /* Server-backed API: same calls the app always made, now over HTTP. */
 window.DEMO = (function () {
   let settings = {};
@@ -311,7 +321,7 @@ work = work.replace('</body>', '<script>\n' + POLISH + '\n</script>\n</body>');
 /* ---------------- 5. split the bundle so the shell paints first ---------------- */
 // something on screen before the app script runs
 work = work.replace('<div id="app"></div>',
-  '<div id="app"><div class="boot-splash"><div class="mark">SC</div><div>بنحمّل النظام...</div></div></div>');
+  '<div id="app"><div class="boot-splash"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:26px;height:26px"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V9.5l6.5-4 6.5 4v11"/><path d="M9.5 20.5v-5h5v5"/></svg></div><div>بنحمّل النظام...</div></div></div>');
 
 const cssParts = [];
 work = work.replace(/<style[^>]*>([\s\S]*?)<\/style>/g, (m, css) => { cssParts.push(css); return ''; });
