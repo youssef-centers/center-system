@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'teacher-perf-2026-12-12';
+const BUILD = 'streaks-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -880,8 +880,33 @@ async function handleApi(req, res, url) {
       return Object.assign({ code: st.code || '', name: st.name || '', guardian_phone: st.guardian_phone || '' }, r);
     }).sort((a, b) => b.absences - a.absences || String(b.last_absent).localeCompare(String(a.last_absent)));
 
-    return sendJson(res, 200, { date: today, absences, dues, makeups,
-      counts: { absences: absences.length, dues: dues.length, makeups: makeups.length,
+    // Three absences in a row is a call home, not a statistic.
+    const byStudentGroup = {};
+    (doc.attendanceRows || []).forEach((a) => {
+      if (!a.status) return;
+      const key = a.student_id + '|' + a.group_name;
+      (byStudentGroup[key] = byStudentGroup[key] || []).push(a);
+    });
+    const streaks = [];
+    Object.keys(byStudentGroup).forEach((key) => {
+      const list = byStudentGroup[key].slice().sort((a, b) => String(b.session_date).localeCompare(String(a.session_date)));
+      let run = 0;
+      for (const row of list) {
+        if (row.status === 'absent') run += 1; else break;
+      }
+      if (run < 3) return;
+      const first = list[0];
+      const en = activeEnr(first.student_id).find((e) => (groupOf(e.group_id).name || '') === first.group_name);
+      if (!en || !mine(groupOf(en.group_id))) return;
+      const st = studentOf(first.student_id);
+      streaks.push({ student_id: first.student_id, code: st.code || '', name: st.name || '',
+        guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
+        group_id: en.group_id, group_name: first.group_name || '', streak: run, last_absent: String(first.session_date).slice(0, 10) });
+    });
+    streaks.sort((a, b) => b.streak - a.streak || String(b.last_absent).localeCompare(String(a.last_absent)));
+
+    return sendJson(res, 200, { date: today, absences, dues, makeups, streaks: streaks.slice(0, 20),
+      counts: { absences: absences.length, dues: dues.length, makeups: makeups.length, streaks: streaks.length,
         dues_total: Math.round(dues.reduce((a, r) => a + r.balance, 0)) } });
   }
 

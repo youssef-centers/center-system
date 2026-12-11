@@ -24,15 +24,17 @@
     const absRows = (d.absences || []).map((r) => who(r, r.group_name));
     const dueRows = (d.dues || []).map((r) => who(r, r.invoices + ' فاتورة') + '<strong style="white-space:nowrap">' + money(r.balance) + '</strong>');
     const mkRows = (d.makeups || []).map((r) => who(r, r.group_name) + '<span class="small muted" style="white-space:nowrap">' + r.absences + ' غياب</span>');
-    const quiet = !c.absences && !c.dues && !c.makeups;
+    const streakRows = (d.streaks || []).map((r) => who(r, r.group_name) + '<span class="badge badge-red" style="white-space:nowrap">' + r.streak + ' غياب ورا بعض</span>');
+    const quiet = !c.absences && !c.dues && !c.makeups && !c.streaks;
     return '<div class="panel ren-panel"><div class="ses-head"><div><h3>لوحة النهاردة</h3>' +
       '<p class="small muted">' + (quiet ? 'مفيش حاجة محتاجة تدخّل منك النهاردة' :
-        'غياب ' + (c.absences || 0) + ' · متأخرات ' + (c.dues || 0) + ' طالب بـ ' + money(c.dues_total) + ' · تعويض مستحق ' + (c.makeups || 0)) + '</p></div>' +
+        'غياب ' + (c.absences || 0) + ' · متأخرات ' + (c.dues || 0) + ' طالب بـ ' + money(c.dues_total) + ' · تعويض مستحق ' + (c.makeups || 0) + (c.streaks ? ' · ' + c.streaks + ' غياب متكرر' : '')) + '</p></div>' +
       (quiet ? '<div class="ses-done">كله تمام</div>' : '<div class="ses-alert"><span class="ses-dot"></span>محتاج متابعة</div>') + '</div>' +
       '<div style="display:flex;gap:22px;flex-wrap:wrap">' +
       col('غياب النهاردة', 'badge-red', c.absences || 0, absRows, 'مفيش غياب متسجل النهاردة') +
       col('متأخرات', 'badge-amber', c.dues || 0, dueRows, 'مفيش متأخرات') +
       col('حصص تعويض مستحقة', 'badge-blue', c.makeups || 0, mkRows, 'مفيش تعويضات مستحقة') +
+      col('غياب متكرر', 'badge-red', c.streaks || 0, streakRows, 'مفيش حد غايب 3 مرات ورا بعض') +
       '</div></div>';
   }
 
