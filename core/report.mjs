@@ -69,9 +69,9 @@ export function reportModel(doc, studentId, month) {
     const total = mine.reduce((a, x) => a + (Number(x.score) || 0), 0);
     const max = mine.reduce((a, x) => a + (Number(x.max_score) || 0), 0);
 
-    // rank inside the group for this month
+    // rank inside the group for this month (against every student's grades, not only this one)
     const peers = new Map();
-    grades
+    (doc.grades || [])
       .filter((x) => x.group_id === gid && String(x.exam_month) === sel)
       .forEach((x) => {
         const cur = peers.get(x.student_id) || { total: 0, max: 0 };
@@ -154,7 +154,8 @@ export function reportModel(doc, studentId, month) {
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n = (v) => (v == null ? '—' : Number(v).toLocaleString('en-US'));
-const pctText = (v) => (v == null ? '—' : `${String(v).replace(/\.0$/, '')}%`);
+const pctText = (v) => (v == null ? '—' : `<span dir="ltr">${String(v).replace(/\.0$/, '')}%</span>`);
+const frac = (a, b) => `<span dir="ltr">${n(a)} / ${n(b)}</span>`;
 
 function bar(p) {
   const w = Math.max(0, Math.min(100, Number(p) || 0));
@@ -177,8 +178,8 @@ export function renderReportPage(model, opts = {}) {
     ? m.rows.map((r) => `<tr>
         <td class="subj"><strong>${esc(r.subject || r.group_name)}</strong><span class="muted">${esc(r.group_name)}</span></td>
         <td>${esc(r.teacher)}</td>
-        <td class="exams">${r.exams.map((e) => `<span class="exam"><span class="exam-t">${esc(e.title)}</span><strong>${n(e.score)}<span class="of"> / ${n(e.max)}</span></strong></span>`).join('')}</td>
-        <td class="num"><strong>${n(r.total)}</strong> / ${n(r.max)}</td>
+        <td class="exams">${r.exams.map((e) => `<span class="exam"><span class="exam-t">${esc(e.title)}</span><strong><span dir="ltr">${n(e.score)}<span class="of"> / ${n(e.max)}</span></span></strong></span>`).join('')}</td>
+        <td class="num" dir="ltr"><strong>${n(r.total)}</strong> / ${n(r.max)}</td>
         <td class="num">${pctText(r.pct)}</td>
         <td>${bar(r.pct)}</td>
         <td class="grade">${esc(r.label)}</td>
@@ -316,7 +317,7 @@ export function renderReportPage(model, opts = {}) {
       <h3>الحصيلة</h3>
       <div class="chips">
         <span class="chip">عدد الامتحانات <b>${n(m.overall.exams)}</b></span>
-        <span class="chip">المجموع <b>${n(m.overall.total)} / ${n(m.overall.max)}</b></span>
+        <span class="chip">المجموع <b dir="ltr">${n(m.overall.total)} / ${n(m.overall.max)}</b></span>
         <span class="chip">التقدير <b>${esc(m.overall.label)}</b></span>
       </div>
       <div class="total-line"><span>النسبة العامة</span><strong>${pctText(m.overall.pct)}</strong></div>

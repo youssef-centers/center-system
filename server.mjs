@@ -767,6 +767,25 @@ a{color:#7fb6f5}</style>
     return res.end();
   }
 
+  if (url.pathname === '/admin/rename' && req.method === 'POST') {
+    const body = await readForm(req);
+    const centerId = String(body.center_id || '');
+    const name = String(body.name || '').trim();
+    const center = centerId ? await store.getCenterById(centerId) : null;
+    if (!center || name.length < 2) {
+      res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<meta charset="utf-8"><p dir="rtl">اسم السنتر قصير جدًا أو السنتر غير موجود.</p><p dir="rtl"><a href="/admin">رجوع</a></p>');
+    }
+    const doc = center.data || {};
+    doc.me = doc.me || {};
+    doc.me.center = doc.me.center || {};
+    doc.me.center.name = name;
+    doc.settings = Object.assign({}, doc.settings || {}, { center_name: name });
+    await store.saveCenter(centerId, doc);
+    res.writeHead(302, { Location: '/admin' });
+    return res.end();
+  }
+
   if (url.pathname === '/admin/plan' && req.method === 'POST') {
     const body = await readForm(req);
     const centerId = String(body.center_id || '');
@@ -804,7 +823,9 @@ a{color:#7fb6f5}</style>
     const planCell = st.unlimited
       ? '<span class="ok">مفتوح</span>'
       : `<strong>${escapeHtml(st.plan)}</strong><div class="sub">${escapeHtml(String(st.expires_at).slice(0, 10))} · ${st.expired ? '<span class="bad">منتهي</span>' : escapeHtml(String(st.days_left)) + ' يوم'}</div>`;
-    return `<tr><td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td><td>${r.users}</td><td>${new Date(r.created_at).toISOString().slice(0, 10)}</td><td>${planCell}</td>` +
+    return `<tr><td>${escapeHtml(r.code)}</td>` +
+      `<td><form method="post" action="/admin/rename" class="inline"><input type="text" name="name" value="${escapeHtml(r.name)}" required minlength="2" maxlength="60" style="width:170px;margin:0"><input type="hidden" name="center_id" value="${escapeHtml(r.id)}"><button type="submit" class="go">تغيير</button></form></td>` +
+      `<td>${r.users}</td><td>${new Date(r.created_at).toISOString().slice(0, 10)}</td><td>${planCell}</td>` +
       `<td><form method="post" action="/admin/plan" class="inline"><input type="hidden" name="center_id" value="${escapeHtml(r.id)}">` +
       `<select name="duration"><option value="30">+30 يوم</option><option value="90">+3 شهور</option><option value="365">+سنة</option><option value="unlimited">مفتوح</option><option value="expire">إيقاف الآن</option></select>` +
       `<button type="submit" class="go">تطبيق</button></form></td>` +
@@ -827,7 +848,7 @@ button.go{background:#1f8a5b;padding:7px 12px;font-size:13px;margin:0}
 .ok{color:#5fd39b;font-weight:700}.bad{color:#ff8f7a;font-weight:700}
 label{display:block;font-size:13px;margin-top:8px}</style>
 <h1>السناتر على النظام (${rows.length})</h1>
-<table><tr><th>الكود</th><th>الاسم</th><th>المستخدمين</th><th>تاريخ الإنشاء</th><th>الاشتراك</th><th>تجديد</th><th>إعادة تعيين</th></tr>${list || '<tr><td colspan="7">لا يوجد سناتر بعد</td></tr>'}</table>
+<table><tr><th>الكود</th><th>الاسم (قابل للتعديل)</th><th>المستخدمين</th><th>تاريخ الإنشاء</th><th>الاشتراك</th><th>تجديد</th><th>إعادة تعيين</th></tr>${list || '<tr><td colspan="7">لا يوجد سناتر بعد</td></tr>'}</table>
 <h2>إنشاء سنتر جديد</h2>
 <form method="post" action="/admin/create">
 <label>اسم السنتر<input name="center_name" required></label>
