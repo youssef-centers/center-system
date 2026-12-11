@@ -1,5 +1,6 @@
 // Report card: the academic summary a parent can open from a private link.
 // Pure functions over one centre's document — no server state, no sessions.
+import { DESIGNS } from './report-designs.mjs';
 
 export const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
@@ -164,6 +165,8 @@ function bar(p) {
 
 /** Full HTML page for the public report link. */
 export function renderReportPage(model, opts = {}) {
+  const design = String((opts && opts.design) || 'classic');
+  if (DESIGNS[design]) return DESIGNS[design](model);
   const m = model;
   const initials = (m.center.name || 'SC').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
   const logo = m.center.logo

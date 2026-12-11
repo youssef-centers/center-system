@@ -2,6 +2,7 @@
 //  - core/engine.js   : the demo's API logic, wrapped in a factory (server side)
 //  - public/index.html: the same UI, with the fake backend replaced by fetch() to /api
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 
 import { existsSync } from 'node:fs';
 const LOCAL = '/downloads/center-system/tools/source-v1.13.html';
@@ -291,7 +292,43 @@ work = work.replace(manifestTag, '<link rel="manifest" href="/manifest.webmanife
 const ADDITIONS = fs.readFileSync('/downloads/center-system/tools/client-additions.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + ADDITIONS + '\n</script>\n</body>');
 
+const POLISH = fs.readFileSync('/downloads/center-system/tools/polish.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + POLISH + '\n</script>\n</body>');
+
+/* ---------------- 5. split the bundle so the shell paints first ---------------- */
+// something on screen before the app script runs
+work = work.replace('<div id="app"></div>',
+  '<div id="app"><div class="boot-splash"><div class="mark">SC</div><div>بنحمّل النظام...</div></div></div>');
+
+const cssParts = [];
+work = work.replace(/<style[^>]*>([\s\S]*?)<\/style>/g, (m, css) => { cssParts.push(css); return ''; });
+const jsParts = [];
+work = work.replace(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g, (m, js) => { jsParts.push(js); return ''; });
+must(cssParts.length >= 1, 'style block');
+must(jsParts.length >= 3, 'script blocks');
+
+const EXTRA_CSS = fs.readFileSync('/downloads/center-system/tools/extra.css', 'utf8');
+let cssOut = cssParts.join('\n') + '\n' + EXTRA_CSS;
+// the Arabic webfonts are base64 inside the CSS: pull them into stable files so
+// they are downloaded once and cached forever instead of with every build
+fs.mkdirSync('/downloads/center-system/public/fonts', { recursive: true });
+cssOut = cssOut.replace(/@font-face\{[^}]*\}/g, (block) => {
+  const m = /url\(data:font\/woff2;base64,([A-Za-z0-9+/=]+)\)/.exec(block);
+  if (!m) return block;
+  const weight = (/font-weight:\s*(\d+)/.exec(block) || [, '400'])[1];
+  const name = `plex-arabic-${weight}.woff2`;
+  fs.writeFileSync('/downloads/center-system/public/fonts/' + name, Buffer.from(m[1], 'base64'));
+  return block.replace(m[0], `url(/fonts/${name})`);
+});
+const jsOut = jsParts.join('\n;\n');
+fs.writeFileSync('/downloads/center-system/public/app.css', cssOut);
+fs.writeFileSync('/downloads/center-system/public/app.js', jsOut);
+const stamp = createHash('sha1').update(cssOut).update(jsOut).digest('hex').slice(0, 8);
+work = work.replace('</head>', '<link rel="stylesheet" href="/app.css?v=' + stamp + '">\n</head>');
+work = work.replace('</body>', '<script defer src="/app.js?v=' + stamp + '"></script>\n</body>');
+
 fs.writeFileSync('/downloads/center-system/public/index.html', work);
 console.log('engine.js bytes:', engine.length);
 console.log('index.html bytes:', work.length);
+console.log('app.css bytes:', cssOut.length, '| app.js bytes:', jsOut.length, '| stamp:', stamp);
 console.log('ok');
