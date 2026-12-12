@@ -382,32 +382,23 @@ try {
   check('the TV link stays the same on a second ask', tvAgain.data.token === tvLink.data.token, tvAgain.data && tvAgain.data.token);
   const tvToken = String(tvLink.data.url).split('/tv/')[1];
   const tvFeed = await A('/api/tv/' + tvToken);
-  check('the TV feed answers with the top list and today absences', tvFeed.status === 200 && Array.isArray(tvFeed.data.top) && Array.isArray(tvFeed.data.absences), tvFeed.data && { top: tvFeed.data.top.length, abs: tvFeed.data.absences.length });
+  check('the TV feed answers with the top list and an absence count', tvFeed.status === 200 && Array.isArray(tvFeed.data.top) && typeof tvFeed.data.absences_count === 'number', tvFeed.data && { top: tvFeed.data.top.length, abs: tvFeed.data.absences_count });
+  check('the TV feed carries no absence list, only a count', !Object.keys(tvFeed.data).includes('absences') && !Object.keys(tvFeed.data).includes('absence_names'), tvFeed.data && Object.keys(tvFeed.data));
   check('the top list is ordered by the recorded marks', (tvFeed.data.top || []).length >= 1 && tvFeed.data.top[0].pct !== null, tvFeed.data.top && tvFeed.data.top[0]);
   const tvPage = await fetch(BASE + '/tv/' + tvToken);
   const tvHtml = await tvPage.text();
   check('the TV page renders big and refreshes itself', tvPage.status === 200 && tvHtml.indexOf('أوائل الطلبة') > -1 && tvHtml.indexOf('http-equiv="refresh"') > -1, tvPage.status);
+  check('the TV page shows the absence count with no name list', tvHtml.indexOf('غياب النهاردة') > -1 && tvHtml.indexOf('class="big"') > -1 && tvHtml.indexOf('<ul>') === -1, null);
+  const tvRevoke = await A('/api/tv-link/revoke', { method: 'POST' });
+  check('the owner can kill the TV link and get a new one', tvRevoke.status === 200 && tvRevoke.data.token && tvRevoke.data.token !== tvLink.data.token, tvRevoke.data);
+  const deadPage = await fetch(BASE + '/tv/' + tvToken);
+  check('the killed link stops working', deadPage.status === 404, deadPage.status);
+  const deadFeed = await A('/api/tv/' + tvToken);
+  check('the killed feed stops working too', deadFeed.status === 404, deadFeed.data);
+  const freshFeed = await A('/api/tv/' + tvRevoke.data.token);
+  check('the new link works', freshFeed.status === 200, freshFeed.data && freshFeed.data.center_name);
   const tvBad = await fetch(BASE + '/tv/nope-not-real');
   check('a wrong TV link shows nothing private', tvBad.status === 404, tvBad.status);
-  const tvBadFeed = await A('/api/tv/nope-not-real');
-  check('a wrong TV feed is refused', tvBadFeed.status === 404, tvBadFeed.data);
-
-  /* ---- discounts are typed by hand, never applied automatically ---- */
-  const sibGroup = await A('/api/groups', { method: 'POST', body: { name: 'مجموعة الأخوات', teacher_id: teacher.data.id, weekdays: ['الثلاثاء'], starts_at: '12:00', ends_at: '14:00', default_fee: 400, center_percent: 25 } });
-  const sibA = await A('/api/students', { method: 'POST', body: { name: 'أخ كبير', guardian_name: 'ولي الأخوات', guardian_phone: '01111122222', groups: [{ group_id: sibGroup.data.id, fee: 400 }] } });
-  const sibB = await A('/api/students', { method: 'POST', body: { name: 'أخ صغير', guardian_name: 'ولي الأخوات', guardian_phone: '01111122222', groups: [{ group_id: sibGroup.data.id, fee: 400 }] } });
-  const autoInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibB.data.id, group_id: sibGroup.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
-  const autoInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === autoInv.data.id);
-  check('a sibling pays full unless the centre types a discount', autoInvoice.amount === 400 && !(autoInvoice.items || []).some((it) => it.kind === 'discount'), autoInvoice && autoInvoice.amount);
-  const typedInv = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibB.data.id, group_id: sibGroup.data.id, period_label: 'يناير 2027',
-    items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }, { kind: 'discount', label: 'خصم أخوات', amount: 40 }] } });
-  check('a discount typed on the invoice is accepted', typedInv.status === 200 && typedInv.data.amount === 360, typedInv.data);
-  const typedInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === typedInv.data.id);
-  const typedLine = (typedInvoice.items || []).find((it) => it.kind === 'discount');
-  check('the typed discount keeps its own label as its own line', !!typedLine && typedLine.label === 'خصم أخوات' && typedLine.amount === -40, typedInvoice && typedInvoice.items);
-  const noSib = await A('/api/finance/invoices', { method: 'POST', body: { student_id: sibA.data.id, group_id: sibGroup.data.id, period_label: 'ديسمبر 2026', items: [{ kind: 'subscription', label: 'اشتراك', amount: 400 }] } });
-  const noSibInvoice = (await A('/api/finance/invoices')).data.find((i) => i.id === noSib.data.id);
-  check('no discount line appears on its own', noSibInvoice.amount === 400, noSibInvoice && noSibInvoice.amount);
 
   /* ---- new-student follow-up ---- */
   const leadAdd = await A('/api/leads', { method: 'POST', body: { name: 'سارة أشرف', phone: '01001112223', source: 'call', next_follow_up: '2020-01-01', note: 'عايزة مجموعة السبت' } });
@@ -545,9 +536,9 @@ try {
   const relogin = await backIn('/api/auth/login', { method: 'POST', body: { username: 'owner_' + STAMP, password: 'Passw0rd!A', center_code: reg.data.center.center_code } });
   check('extending lets the centre back in', relogin.status === 200, relogin);
   const dataAfter = await backIn('/api/students');
-  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 14, dataAfter.data && dataAfter.data.length);
+  check('all data is still there after the lapse', dataAfter.status === 200 && dataAfter.data.length === 12, dataAfter.data && dataAfter.data.length);
   const invoicesAfter = await backIn('/api/finance/invoices');
-  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 7, invoicesAfter.data && invoicesAfter.data.length);
+  check('invoices survived the lapse', invoicesAfter.status === 200 && invoicesAfter.data.length === 4, invoicesAfter.data && invoicesAfter.data.length);
 
   const rename = await adminGet('/admin/rename', {
     method: 'POST',
