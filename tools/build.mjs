@@ -345,9 +345,6 @@ work = work.replace('</body>', '<script>\n' + TEACHER_PERF + '\n</script>\n</bod
 const TODAY_BOARD = fs.readFileSync('/downloads/center-system/tools/today-board.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + TODAY_BOARD + '\n</script>\n</body>');
 
-const RENEWALS_PANEL = fs.readFileSync('/downloads/center-system/tools/renewals-panel.js', 'utf8');
-work = work.replace('</body>', '<script>\n' + RENEWALS_PANEL + '\n</script>\n</body>');
-
 const STATEMENT_BUTTON = fs.readFileSync('/downloads/center-system/tools/statement-button.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + STATEMENT_BUTTON + '\n</script>\n</body>');
 
