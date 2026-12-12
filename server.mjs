@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'lastsession3-2026-12-12';
+const BUILD = 'tvtop-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -773,18 +773,20 @@ async function handleApi(req, res, url) {
   /* ---- the TV screen link and its data ---- */
   if (p === '/api/tv-link' && method === 'POST') {
     if (user.role !== 'owner') return sendJson(res, 403, { error: 'لينك الشاشة للمالك بس.' });
-    const token = await store.ensureTvLink(center.id);
+    const kind = body.kind === 'top' ? 'top' : 'attendance';
+    const token = await store.ensureTvLink(center.id, kind);
     const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    return sendJson(res, 200, { token, url: proto + '://' + host + '/tv/' + token });
+    return sendJson(res, 200, { token, kind, url: proto + '://' + host + '/tv/' + token });
   }
   if (p === '/api/tv-link/revoke' && method === 'POST') {
     if (user.role !== 'owner') return sendJson(res, 403, { error: 'لينك الشاشة للمالك بس.' });
-    await store.revokeTvLinks(center.id);
-    const token = await store.ensureTvLink(center.id);
+    const kind = body.kind === 'top' ? 'top' : 'attendance';
+    await store.revokeTvLinks(center.id, kind);
+    const token = await store.ensureTvLink(center.id, kind);
     const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    return sendJson(res, 200, { token, url: proto + '://' + host + '/tv/' + token });
+    return sendJson(res, 200, { token, kind, url: proto + '://' + host + '/tv/' + token });
   }
   const tvFeed = /^\/api\/tv\/([^/]+)$/.exec(p);
   if (tvFeed && method === 'GET') {
@@ -1884,6 +1886,33 @@ footer{padding:14px 34px;color:#7f97ae;font-size:15px;display:flex;justify-conte
 </body></html>`;
 }
 
+function renderTvTopPage(model) {
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rows = model.top.map((t, i) => '<tr><td class="rk">' + (i + 1) + '</td><td class="nm">' + esc(t.name) +
+    (t.grade ? '<div class="sm">' + esc(t.grade) + '</div>' : '') + '</td><td class="pc"><span dir="ltr">' + t.pct + '%</span></td></tr>').join('');
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
+<title>${esc(model.center_name)} — شاشة الأوائل</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1c2e;color:#eaf2fb;font-family:'Cairo','Tajawal',system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;padding:24px 40px;border-bottom:2px solid #1d3a58}
+header h1{margin:0;font-size:34px}header .d{font-size:19px;color:#9fb6cd}
+main{padding:26px 40px}
+section{background:#122942;border-radius:18px;padding:22px 26px}
+h2{margin:0 0 16px;font-size:28px;color:#ffd166}
+table{width:100%;border-collapse:collapse}td{padding:14px 8px;border-bottom:1px solid #1d3a58;font-size:28px}
+tr:last-child td{border-bottom:0}.rk{width:70px;color:#ffd166;font-weight:800;font-size:32px}
+.nm{font-weight:700}.sm{display:block;font-size:17px;color:#9fb6cd;font-weight:400}
+.pc{text-align:left;font-weight:800;color:#7ee0a3;font-size:30px}
+.empty{color:#9fb6cd;font-size:22px}
+footer{padding:16px 40px;color:#7f97ae;font-size:15px;display:flex;justify-content:space-between}
+</style></head><body>
+<header><h1>${esc(model.center_name)}</h1><div class="d">أوائل الطلبة · ${esc(model.date)}</div></header>
+<main><section><h2>أوائل الطلبة</h2>${rows ? '<table>' + rows + '</table>' : '<p class="empty">مفيش درجات مسجلة لسه.</p>'}</section></main>
+<footer><span>بيتحدث لوحده كل دقيقة</span><span>شاشة الأوائل</span></footer>
+</body></html>`;
+}
+
 async function serveTv(req, res, url) {
   const token = url.pathname.replace(/^\/tv\//, '').replace(/\/+$/, '');
   const fail = (code, msg) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end('<!doctype html><meta charset="utf-8"><p style="font:20px sans-serif;padding:40px;text-align:center">' + msg + '</p>'); };
@@ -1896,8 +1925,9 @@ async function serveTv(req, res, url) {
   if (!link) return fail(404, 'الشاشة مش موجودة.');
   const center = await store.getCenterById(link.center_id);
   if (!center) return fail(404, 'السنتر مش موجود.');
+  const model = tvModel(center.data);
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
-  res.end(renderTvPage(tvModel(center.data)));
+  res.end(link.kind === 'top' ? renderTvTopPage(model) : renderTvPage(model));
 }
 
 async function serveStatement(req, res, url) {
