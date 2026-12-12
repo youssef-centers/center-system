@@ -56,7 +56,7 @@
       return '<button type="button" class="ses-row ' + live.cls + '" data-session-group="' + esc(s.id) + '">' +
         '<span class="ses-code"><strong dir="ltr">' + esc(s.code) + '</strong><span class="small muted">حصة ' + esc(s.number) + '</span></span>' +
         '<span class="ses-main"><strong>' + esc(s.name) + '</strong><span class="small muted">' + esc(s.teacher || 'بدون معلم') + '</span></span>' +
-        '<span class="ses-time"><span dir="ltr">' + esc(s.starts_at || '—') + ' - ' + esc(s.ends_at || '—') + '</span>' +
+        '<span class="ses-time"><span><bdi>' + esc(window.t12(s.starts_at)) + '</bdi> - <bdi>' + esc(window.t12(s.ends_at)) + '</bdi></span>' +
           '<span class="small muted">' + (s.duration ? s.duration + ' دقيقة' : '') + '</span></span>' +
         '<span class="ses-state">' +
           '<span class="ses-chip ' + st.cls + '">' + esc(st.label) + '</span>' +

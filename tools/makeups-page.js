@@ -17,7 +17,7 @@
       esc(m.student_name) + '<div class="small muted" dir="ltr">' + esc(m.student_code) + '</div>',
       esc(m.group_name),
       typeLabel(m.type),
-      esc(m.date) + ' · ' + esc(m.time) + ' (' + m.duration_min + ' د)',
+      esc(m.date) + ' · ' + esc(window.t12(m.time)) + ' (' + m.duration_min + ' د)',
       m.status === 'done' ? '<span class="badge badge-green">اتعملت</span>' : (m.past ? '<span class="badge badge-amber">فاتت</span>' : '<span class="badge badge-blue">محجوزة</span>'),
       '<div class="actions">' + (m.status !== 'done' ? '<button class="link-btn" data-makeup-status="' + esc(m.id) + '|done">تم</button>' : '') +
         '<button class="link-btn danger-link" data-makeup-status="' + esc(m.id) + '|cancelled">إلغاء</button></div>',
@@ -28,7 +28,7 @@
       '<div class="field"><label>نوع الحصة</label><select name="type"><option value="makeup">تعويض غياب</option><option value="one_to_one">حصة فردية</option></select></div>' +
       '<div class="field"><label>المدة (دقيقة)</label><input name="duration_min" type="number" min="15" max="240" value="60"></div>' +
       '<div class="field"><label>التاريخ *</label><input name="date" type="date" required value="' + esc(d.date) + '"></div>' +
-      '<div class="field"><label>الوقت *</label><input name="time" type="time" required value="16:00"></div>' +
+      '<div class="field"><label>الوقت *</label><input name="time" type="time" required value="16:00"><span class="small muted time-hint">' + esc(window.t12('16:00')) + '</span></div>' +
       '<div class="field span-2"><label>ملاحظة</label><input name="note" placeholder="مثال: تعويض غياب السبت"></div>' +
       '<input type="hidden" name="absence_date">' +
       '</div><div class="form-actions"><button class="btn btn-primary">حجز الحصة</button></div></form>';
