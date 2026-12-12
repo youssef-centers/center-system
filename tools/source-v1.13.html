@@ -2379,10 +2379,14 @@ async function attendancePage(){
 }
 async function financePage(){
   const [invoices,payments]=await Promise.all([api('/api/finance/invoices'),api('/api/finance/payments')]);state.invoices=invoices;
+  if(!state.students||!state.students.length){try{state.students=await api('/api/students');}catch(e){state.students=[];}}
+  const dues=duesByStudent();
+  const duesTotal=dues.reduce((a,r)=>a+r.balance,0);
+  const unpaidBtn=`<button type="button" class="btn btn-secondary unpaid-btn${state.unpaidOnly?' is-on':''}" id="unpaid-toggle" aria-pressed="${state.unpaidOnly?'true':'false'}"><span class="unpaid-label">مدفعوش</span><span class="unpaid-count">${dues.length.toLocaleString('en-US')} طالب</span><span class="unpaid-total">${money(duesTotal)}</span></button>`;
   const open=invoices.filter(i=>i.balance>0);const sum=open.reduce((a,i)=>a+i.balance,0);
   const rows=invoices.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
   const payRows=payments.slice(0,12).map(p=>[h(p.receipt_no),h(p.student_name),h(p.group_name),money(p.amount),h(p.method==='cash'?'نقدي':p.method==='instapay'?'إنستاباي':p.method==='bank_transfer'?'تحويل بنكي':p.method==='card'?'بطاقة':'أخرى'),fmtTime(p.paid_at),p.voided_at?badge('ملغى','red'):badge('سليم','green')]);
-  return pageHead('التحصيل والمتأخرات','الفواتير والدفعات منفصلة حسب اشتراك الطالب في كل مجموعة.',`<button class="btn btn-primary" data-issue-invoice="">إصدار فاتورة</button>`)+`<div class="grid stats-grid"> <div class="stat-card"><div class="stat-top"><span>إجمالي الفواتير المفتوحة</span><span class="stat-icon">${ico('alert')}</span></div><div class="stat-value">${money(sum)}</div></div><div class="stat-card"><div class="stat-top"><span>عدد الفواتير المستحقة</span><span class="stat-icon">${ico('audit')}</span></div><div class="stat-value">${open.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>إجمالي الإيصالات المعروضة</span><span class="stat-icon">${ico('wallet')}</span></div><div class="stat-value">${payments.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>طريقة الحساب</span><span class="stat-icon">${ico('calendar')}</span></div><div class="stat-value" style="font-size:16px">لكل مجموعة</div><div class="stat-foot">شهري أو كل 8 حصص</div></div></div>`+panel('الفواتير والمتأخرات',`<div class="search-row"><input class="search-input" id="invoice-search" placeholder="بحث باسم الطالب أو الكود أو المجموعة"></div><div id="invoice-table">${table(['الطالب','المجموعة','الفترة','قيمة الفاتورة','المدفوع','المتبقي','الحالة',''],rows,'','t-inv')}</div>`)+panel('آخر الإيصالات',table(['رقم الإيصال','الطالب','المجموعة','المبلغ','طريقة الدفع','التاريخ','الحالة'],payRows,'','t-pay'));
+  return pageHead('التحصيل والمتأخرات','الفواتير والدفعات منفصلة حسب اشتراك الطالب في كل مجموعة.',`<button class="btn btn-primary" data-issue-invoice="">إصدار فاتورة</button>`)+`<div class="grid stats-grid"> <div class="stat-card"><div class="stat-top"><span>إجمالي الفواتير المفتوحة</span><span class="stat-icon">${ico('alert')}</span></div><div class="stat-value">${money(sum)}</div></div><div class="stat-card"><div class="stat-top"><span>عدد الفواتير المستحقة</span><span class="stat-icon">${ico('audit')}</span></div><div class="stat-value">${open.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>إجمالي الإيصالات المعروضة</span><span class="stat-icon">${ico('wallet')}</span></div><div class="stat-value">${payments.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>طريقة الحساب</span><span class="stat-icon">${ico('calendar')}</span></div><div class="stat-value" style="font-size:16px">لكل مجموعة</div><div class="stat-foot">شهري أو كل 8 حصص</div></div></div>`+panel('الفواتير والمتأخرات',`<div class="search-row"><input class="search-input" id="invoice-search" placeholder="بحث باسم الطالب أو الكود أو المجموعة">${unpaidBtn}</div><div id="unpaid-note" class="small muted unpaid-note">${unpaidNoteHtml()}</div><div id="invoice-table">${invoiceTableHtml()}</div>`)+panel('آخر الإيصالات',table(['رقم الإيصال','الطالب','المجموعة','المبلغ','طريقة الدفع','التاريخ','الحالة'],payRows,'','t-pay'));
 }
 async function expensesPage(){
   const items=await api('/api/finance/expenses');const total=items.filter(x=>x.expense_date.startsWith(CURRENT_MONTH)).reduce((a,x)=>a+x.amount,0);
@@ -2655,7 +2659,59 @@ async function submitInventory(form){const d=serializeForm(form);d.min_quantity=
 async function submitStock(){const d=serializeForm($('#stock-form'));d.quantity=Number(d.quantity);await api('/api/inventory/movements',{method:'POST',body:JSON.stringify(d)});closeModal();toast('تم تسجيل حركة المخزون');await renderPage();}
 async function editTemplate(id){const templates=await api('/api/messages/templates');const t=templates.find(x=>x.id===id);if(!t)return;modal(`تعديل ${h(t.title)}`,`<form id="template-form"><textarea name="body" style="width:100%;min-height:190px;border:1px solid var(--line);border-radius:9px;padding:12px">${h(t.body)}</textarea></form>`,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="save-template" data-id="${id}">حفظ القالب</button>`);}
 async function filterStudentTable(q){const all=state.students.filter(x=>(x.name+x.code+x.guardian_phone).toLowerCase().includes(q.toLowerCase()));const rows=all.map(x=>[`<div class="row-person">${ico('students')}<div><strong>${h(x.name)}</strong><div class="small muted">${h(x.code)}</div></div></div>`,h(x.guardian_name),h(x.guardian_phone),String(x.group_count),x.status==='active'?badge('نشط','green'):x.status==='paused'?badge('موقوف','amber'):badge('مؤرشف','gray'),`<div class="actions"><button class="link-btn" data-view-student="${x.id}">ملف الطالب</button><button class="link-btn" data-edit-student="${x.id}">تعديل</button><button class="link-btn" data-qr-student="${x.id}">QR</button><button class="link-btn" data-parent-student="${x.id}">حساب ولي الأمر</button><button class="link-btn danger-link" data-delete-student="${x.id}">حذف</button>${waCell(x)}</div>`]);$('#student-table').innerHTML=table(['الطالب / الكود','ولي الأمر','رقم ولي الأمر','المجموعات','الحالة','إجراءات'],rows);}
-async function filterInvoices(q){const all=state.invoices.filter(i=>(i.student_name+i.student_code+i.group_name).toLowerCase().includes(q.toLowerCase()));const rows=all.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),money(i.balance),invBadge(i),invActions(i)]);$('#invoice-table').innerHTML=table(['الطالب','المجموعة','الفترة','قيمة الفاتورة','المدفوع','المتبقي','الحالة',''],rows,'','t-inv');}
+// Everyone who still owes money, one row per student: paid nothing first, then the partial payers.
+function duesByStudent(){
+  const map={};
+  state.invoices.filter(i=>i.balance>0).forEach(i=>{
+    const row=map[i.student_id]||(map[i.student_id]={student_id:i.student_id,name:i.student_name||'',code:i.student_code||'',balance:0,paid:0,invoices:0,groups:[]});
+    row.balance+=Number(i.balance)||0;
+    row.paid+=Number(i.paid)||0;
+    row.invoices+=1;
+    if(i.group_name&&row.groups.indexOf(i.group_name)<0)row.groups.push(i.group_name);
+  });
+  const byId={};(state.students||[]).forEach(st=>{byId[st.id]={phone:st.guardian_phone||'',guardian:st.guardian_name||''};});
+  return Object.keys(map).map(k=>Object.assign(map[k],byId[k]||{phone:'',guardian:''}))
+    .sort((a,b)=>((a.paid>0?1:0)-(b.paid>0?1:0))||(b.balance-a.balance)||String(a.name).localeCompare(String(b.name),'ar'));
+}
+function guardianCell(r){
+  if(!r.phone)return '<span class="small muted">رقم ولي الأمر مش مسجل</span>';
+  const digits=String(r.phone).replace(/[^0-9]/g,'');
+  const wa='https://wa.me/'+(digits.indexOf('0')===0?'20'+digits.slice(1):digits);
+  return `<a class="link-btn" href="tel:${h(r.phone)}" dir="ltr">${h(r.phone)}</a><div class="small muted">${h(r.guardian||'ولي الأمر')}</div><a class="link-btn" href="${h(wa)}" target="_blank" rel="noopener">واتساب</a>`;
+}
+function unpaidRows(q){
+  return duesByStudent().filter(r=>((r.name||'')+(r.code||'')+r.groups.join(' ')+(r.phone||'')).toLowerCase().includes(q));
+}
+function invoiceTableHtml(){
+  const q=String(state.invoiceQuery||'').toLowerCase();
+  if(state.unpaidOnly){
+    const list=unpaidRows(q);
+    const rows=list.map(r=>[
+      `<strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}${r.invoices>1?' · '+r.invoices+' فواتير':''}</div>`,
+      h(r.groups.join(' · ')||'—'),
+      `<span class="money">${money(r.balance)}</span>`,
+      r.paid>0?badge('دفع جزء','amber'):badge('مدفعش خالص','red'),
+      guardianCell(r),
+    ]);
+    return table(['الطالب','المجموعة','المتبقي','الحالة','التواصل مع ولي الأمر'],rows,q?'مفيش حد مطابق للبحث في اللي مدفعوش.':'مفيش حد مدفعش حاجة — كله مسدد.','t-inv');
+  }
+  const all=state.invoices.filter(i=>(i.student_name+i.student_code+i.group_name).toLowerCase().includes(q));
+  const rows=all.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
+  return table(['الطالب','المجموعة','الفترة','قيمة الفاتورة','المدفوع','المتبقي','الحالة',''],rows,'','t-inv');
+}
+function unpaidNoteHtml(){
+  if(!state.unpaidOnly)return '';
+  const list=unpaidRows(String(state.invoiceQuery||'').toLowerCase());
+  const total=list.reduce((a,r)=>a+r.balance,0);
+  return 'بتشوف اللي مدفعوش بس: <strong>'+list.length.toLocaleString('en-US')+' طالب</strong> عليهم <strong>'+money(total)+'</strong>. اضغط «مدفعوش» تاني ترجع لكل الفواتير.';
+}
+function renderInvoiceTable(){
+  const el=$('#invoice-table');
+  if(el)el.innerHTML=invoiceTableHtml();
+  const note=$('#unpaid-note');
+  if(note)note.innerHTML=unpaidNoteHtml();
+}
+async function filterInvoices(q){state.invoiceQuery=q;renderInvoiceTable();}
 async function filterAudit(q){const all=await api('/api/audit?q='+encodeURIComponent(q));$('#audit-list').innerHTML=auditMarkup(all);}
   /* ===== v1.11: teacher wallet screens ===== */
   const WALLET_METHOD = { cash: 'نقدي', instapay: 'إنستاباي', bank_transfer: 'تحويل بنكي', card: 'بطاقة', other: 'أخرى' };
@@ -2971,6 +3027,15 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
     if(e.target.id==='group-search'){state.groupsQuery=e.target.value;await renderPage();}
     if(e.target.id==='grade-group'){state.gradesGroup=e.target.value;await renderPage();}
     if(e.target.id==='grade-month'){state.gradesMonth=e.target.value||CURRENT_MONTH;await renderPage();}
+  });
+  $('#app').addEventListener('click',e=>{
+    const unpaid=e.target.closest('#unpaid-toggle');
+    if(unpaid){
+      state.unpaidOnly=!state.unpaidOnly;
+      unpaid.classList.toggle('is-on',state.unpaidOnly);
+      unpaid.setAttribute('aria-pressed',state.unpaidOnly?'true':'false');
+      renderInvoiceTable();
+    }
   });
   $('#app').addEventListener('input',e=>{
     if(e.target.id==='student-search')filterStudentTable(e.target.value);
