@@ -111,7 +111,26 @@ const NAV = {
 };
 const TITLES = Object.fromEntries(Object.values(NAV).flatMap(x=>x.map(([id,,name])=>[id,name])));
 const h = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const timeRange = (a,b) => `<span class="time-range" dir="ltr">${h(a)}–${h(b)}</span>`;
+// Times are stored 24-hour and shown the way a person reads them: 5:00 م / 9:30 ص.
+const t12 = v => {
+  const s0 = String(v == null ? '' : v).trim();
+  const m = /^(\d{1,2}):(\d{2})/.exec(s0) || /T(\d{2}):(\d{2})/.exec(s0);
+  if (!m) return s0 || '—';
+  const hh = Number(m[1]);
+  const half = hh >= 12 ? 'م' : 'ص';
+  const hour = hh % 12 === 0 ? 12 : hh % 12;
+  return hour + ':' + m[2] + ' ' + half;
+};
+window.t12 = t12;
+const timeRange = (a,b) => `<span class="time-range"><bdi>${h(t12(a))}</bdi> – <bdi>${h(t12(b))}</bdi></span>`;
+const timeHint = v => `<span class="small muted time-hint">${h(t12(v))}</span>`;
+function syncTimeHint(el) {
+  if (!el || el.type !== 'time') return;
+  const box = el.parentElement && el.parentElement.querySelector('.time-hint');
+  if (box) box.textContent = t12(el.value);
+}
+document.addEventListener('input', (e) => syncTimeHint(e.target));
+document.addEventListener('change', (e) => syncTimeHint(e.target));
 const money = v => (v===null || v===undefined) ? '—' : `${Number(v||0).toLocaleString('en-US')} ج.م`;
 const asDate = v => { if(!v) return null; const s=String(v); const d=/^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+'T00:00:00'):new Date(v); return isNaN(d.getTime())?null:d; };
 const fmtDate = v => { const d=asDate(v); return d?`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`:'—'; };
@@ -391,8 +410,8 @@ async function groupsPage(){
     <div class="field"><label>الصف الدراسي</label><input name="grade" placeholder="ثالثة ثانوي" value="${h(editing.grade||'')}"></div>
     <div class="field"><label>المعلم</label><select name="teacher_id"><option value="">غير محدد</option>${teachers.map(t=>`<option value="${t.id}" ${editing.teacher_id===t.id?'selected':''}>${h(t.name)}${t.subject?` — ${h(t.subject)}`:''}</option>`).join('')}</select></div>
     <div class="field span-2"><label>أيام المجموعة *</label><div class="day-grid">${dayChips}</div><p class="small muted">اختر يومًا واحدًا أو أكثر (مثلًا الأحد والأربع). نفس الموعد والقاعة يُطبّقان على كل الأيام المختارة.</p></div>
-    <div class="field"><label>من</label><input name="starts_at" type="time" value="${h(editing.starts_at||'16:00')}" required></div>
-    <div class="field"><label>إلى</label><input name="ends_at" type="time" value="${h(editing.ends_at||'17:00')}" required></div>
+    <div class="field"><label>من</label><input name="starts_at" type="time" value="${h(editing.starts_at||'16:00')}" required>${timeHint(editing.starts_at||'16:00')}</div>
+    <div class="field"><label>إلى</label><input name="ends_at" type="time" value="${h(editing.ends_at||'17:00')}" required>${timeHint(editing.ends_at||'17:00')}</div>
     <div class="field"><label>القاعة</label><input name="room" placeholder="قاعة 1" value="${h(editing.room||'')}"></div>
     <div class="field"><label>الاشتراك الافتراضي (جنيه)</label><input name="default_fee" type="number" min="0" value="${editing.default_fee??300}"></div>
     <div class="field"><label>سعر الحصة (جنيه)</label><input name="session_fee" type="number" min="0" value="${editing.session_fee??''}" placeholder="اتركه فاضي لو مش بتبيع حصص"><p class="small muted">بدونه باقات الحصص مقفولة على المجموعة دي.</p></div>
@@ -741,7 +760,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
     const ledgerRows = d.ledger.map((l) => {
       const kind = l.kind === 'accrual' ? badge('استحقاق', 'green') : badge('سحب', 'amber');
       return [
-        `${fmtDate(l.date)}<div class="small muted">${h(String(l.date || '').slice(11, 16))}</div>`,
+        `${fmtDate(l.date)}<div class="small muted">${h(String(l.date || '').indexOf('T') >= 0 ? t12(l.date) : '')}</div>`,
         kind,
         h(l.group_name || '—'),
         l.kind === 'accrual' ? money(l.gross) : '—',
