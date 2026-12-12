@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'demo-seed-sort-2026-12-12';
+const BUILD = 'backup-status-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1583,12 +1583,43 @@ a{color:#7fb6f5}</style>
     }
   }
 
+  if (url.pathname === '/admin/backup-status' && req.method === 'GET') {
+    if (state !== 'ok') { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('forbidden'); }
+    const token = process.env.BACKUP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '';
+    const repo = process.env.BACKUP_REPO || 'youssef-centers/center-system-backups';
+    const branch = process.env.BACKUP_BRANCH || 'backups';
+    const call = async (path) => {
+      const r = await fetch('https://api.github.com' + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'center-system-backup' } });
+      return { status: r.status, json: await r.json().catch(() => null) };
+    };
+    try {
+      const repoInfo = token ? await call(`/repos/${repo}`) : { status: 0, json: null };
+      const ref = token ? await call(`/git/ref/heads/${branch}`) : { status: 0, json: null };
+      const list = token ? await call(`/contents/backups?ref=${branch}`) : { status: 0, json: null };
+      const files = Array.isArray(list.json) ? list.json.filter((f) => String(f.name).endsWith('.enc')) : [];
+      const newest = files.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).pop() || null;
+      return sendJson(res, 200, {
+        env: { token_set: !!token, passphrase_set: !!process.env.BACKUP_PASSPHRASE, enabled: process.env.BACKUP_ENABLED || null, repo_override: process.env.BACKUP_REPO || null },
+        repo, branch,
+        repo_status: repoInfo.status,
+        repo_private: repoInfo.json && typeof repoInfo.json.private === 'boolean' ? repoInfo.json.private : null,
+        repo_default_branch: (repoInfo.json && repoInfo.json.default_branch) || null,
+        branch_status: ref.status,
+        backups_list_status: list.status,
+        backup_files: files.length,
+        newest: newest ? { name: newest.name, size: newest.size } : null,
+      });
+    } catch (e) {
+      return sendJson(res, 500, { ok: false, error: e && e.message ? e.message : 'unknown' });
+    }
+  }
+
   if (url.pathname === '/admin/backup-verify' && req.method === 'POST') {
     if (state !== 'ok') { res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('forbidden'); }
     try {
       const { decryptBuffer } = await import('./core/backup.mjs');
       const token = process.env.BACKUP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '';
-      const repo = process.env.BACKUP_REPO || 'youssef-centers/center-system';
+      const repo = process.env.BACKUP_REPO || 'youssef-centers/center-system-backups';
       const branch = process.env.BACKUP_BRANCH || 'backups';
       const gh = async (path) => {
         const r = await fetch('https://api.github.com' + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'center-system-backup' } });
