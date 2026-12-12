@@ -494,3 +494,4 @@ html[data-scale="1.1"] .app-shell{zoom:1.08}
   .tb-row .follow-done{max-width:100%;white-space:normal}
   .follow-contact .btn{flex:1 1 auto;justify-content:center}
 }
+.attendance-row .last-session{background:#fff4dd;color:#8a5a00;border:1px solid #f0c987;font-weight:700}
