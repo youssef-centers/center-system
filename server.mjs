@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'tvtop-2026-12-12';
+const BUILD = 'tvtop2-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1847,7 +1847,10 @@ function tvModel(doc) {
   const center = (doc.me && doc.me.center) || {};
   const attRows = (doc.attendanceRows || []).filter((a) => a.session_date === today && a.status);
   const here = attRows.filter((a) => a.status === 'present' || a.status === 'late').length;
-  return { center_name: center.name || 'السنتر', date: today, top, absences_count: absencesCount,
+  const d = new Date(today + 'T00:00:00Z');
+  const dateLabel = isNaN(d.getTime()) ? today
+    : d.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return { center_name: center.name || 'السنتر', date: today, date_label: dateLabel, top, absences_count: absencesCount,
     attendance_pct: attRows.length ? Math.round((here * 1000) / attRows.length) / 10 : null };
 }
 
@@ -1877,7 +1880,7 @@ li:last-child{border-bottom:0}li strong{font-weight:700}
 .big.ok{color:#7ee0a3}
 footer{padding:14px 34px;color:#7f97ae;font-size:15px;display:flex;justify-content:space-between}
 </style></head><body>
-<header><h1>${esc(model.center_name)}</h1><div class="d">${esc(model.date)}${model.attendance_pct === null ? '' : ' · حضور النهاردة <span dir="ltr">' + model.attendance_pct + '%</span>'}</div></header>
+<header><h1>${esc(model.center_name)}</h1><div class="d">${esc(model.date_label || model.date)}${model.attendance_pct === null ? '' : ' · حضور النهاردة <span dir="ltr">' + model.attendance_pct + '%</span>'}</div></header>
 <main>
 <section><h2>أوائل الطلبة</h2>${topRows ? '<table>' + topRows + '</table>' : '<p class="empty">مفيش درجات مسجلة لسه.</p>'}</section>
 <section><h2>غياب النهاردة</h2>${absent ? '<p class="big">' + absent + '</p><p class="empty">' + (absent === 1 ? 'طالب غايب النهاردة' : 'طلبة غايبين النهاردة') + '</p>' : '<p class="big ok">0</p><p class="empty">مفيش غياب متسجل النهاردة</p>'}</section>
@@ -1907,7 +1910,7 @@ tr:last-child td{border-bottom:0}.rk{width:70px;color:#ffd166;font-weight:800;fo
 .empty{color:#9fb6cd;font-size:22px}
 footer{padding:16px 40px;color:#7f97ae;font-size:15px;display:flex;justify-content:space-between}
 </style></head><body>
-<header><h1>${esc(model.center_name)}</h1><div class="d">أوائل الطلبة · ${esc(model.date)}</div></header>
+<header><h1>${esc(model.center_name)}</h1><div class="d">أوائل الطلبة · ${esc(model.date_label || model.date)}</div></header>
 <main><section><h2>أوائل الطلبة</h2>${rows ? '<table>' + rows + '</table>' : '<p class="empty">مفيش درجات مسجلة لسه.</p>'}</section></main>
 <footer><span>بيتحدث لوحده كل دقيقة</span><span>شاشة الأوائل</span></footer>
 </body></html>`;
