@@ -87,9 +87,16 @@ async function gh(method, path, body) {
 async function ensureBranch() {
   const head = await gh('GET', `/repos/${REPO}/git/ref/heads/${BRANCH}`);
   if (head.status === 200) return;
+  if (head.status === 401 || head.status === 403) throw new Error('backup: token refused by GitHub (' + head.status + ') for ' + REPO);
   if (head.status !== 404) throw new Error('backup: cannot read branch (' + head.status + ')');
   const main = await gh('GET', `/repos/${REPO}/git/ref/heads/main`);
-  if (main.status !== 200) throw new Error('backup: cannot read main (' + main.status + ')');
+  if (main.status === 404) {
+    const info = await gh('GET', `/repos/${REPO}`);
+    throw new Error(info.status === 404
+      ? 'backup: the token cannot see ' + REPO + ' (404). It needs a token with repo scope, or a fine-grained token with access to that repository.'
+      : 'backup: ' + REPO + ' has no main branch yet (' + main.status + ')');
+  }
+  if (main.status !== 200) throw new Error('backup: cannot read main of ' + REPO + ' (' + main.status + ')');
   const sha = main.json.object.sha;
   const made = await gh('POST', `/repos/${REPO}/git/refs`, { ref: 'refs/heads/' + BRANCH, sha });
   if (made.status >= 300) throw new Error('backup: cannot create branch (' + made.status + ')');
