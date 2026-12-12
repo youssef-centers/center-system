@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'backup-status-2026-12-12';
+const BUILD = 'backup-diag-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1590,9 +1590,12 @@ a{color:#7fb6f5}</style>
     const branch = process.env.BACKUP_BRANCH || 'backups';
     const call = async (path) => {
       const r = await fetch('https://api.github.com' + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'User-Agent': 'center-system-backup' } });
-      return { status: r.status, json: await r.json().catch(() => null) };
+      return { status: r.status, json: await r.json().catch(() => null), scopes: r.headers.get('x-oauth-scopes') };
     };
     try {
+      const me = token ? await call('/user') : { status: 0, json: null };
+      const owned = token ? await call('/user/repos?per_page=100&affiliation=owner') : { status: 0, json: null };
+      const appRepo = token ? await call('/repos/youssef-centers/center-system') : { status: 0, json: null };
       const repoInfo = token ? await call(`/repos/${repo}`) : { status: 0, json: null };
       const ref = token ? await call(`/git/ref/heads/${branch}`) : { status: 0, json: null };
       const list = token ? await call(`/contents/backups?ref=${branch}`) : { status: 0, json: null };
@@ -1602,6 +1605,11 @@ a{color:#7fb6f5}</style>
         env: { token_set: !!token, passphrase_set: !!process.env.BACKUP_PASSPHRASE, enabled: process.env.BACKUP_ENABLED || null, repo_override: process.env.BACKUP_REPO || null },
         repo, branch,
         repo_status: repoInfo.status,
+        token_login: (me.json && me.json.login) || null,
+        token_scopes: me.scopes || null,
+        token_owned_repos_status: owned.status,
+        token_owned_repos: Array.isArray(owned.json) ? owned.json.map((r) => (r.private ? 'private:' : 'public:') + r.full_name) : null,
+        app_repo_status: appRepo.status,
         repo_private: repoInfo.json && typeof repoInfo.json.private === 'boolean' ? repoInfo.json.private : null,
         repo_default_branch: (repoInfo.json && repoInfo.json.default_branch) || null,
         branch_status: ref.status,
