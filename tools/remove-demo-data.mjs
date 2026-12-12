@@ -36,6 +36,7 @@ drop('invoices', (i) => !isDemo(i) && !demoStudentIds.has(i.student_id) && !demo
 drop('payments', (p) => !isDemo(p) && !demoInvoiceIds.has(p.invoice_id));
 drop('grades', (g) => !isDemo(g) && !demoGroupIds.has(g.group_id) && !demoStudentIds.has(g.student_id));
 drop('attendanceRows', (a) => !isDemo(a) && !demoStudentIds.has(a.student_id));
+drop('student_notes', (n) => !isDemo(n) && !demoStudentIds.has(n.student_id));
 drop('wallet_accruals', (w) => !isDemo(w) && !demoGroupIds.has(w.group_id));
 
 let sessionDays = 0;
