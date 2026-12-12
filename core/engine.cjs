@@ -429,6 +429,67 @@ function createEngine(DB, sessionId, hooks) {
   const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
   const daysOf = (g) => (g.weekdays && g.weekdays.length ? g.weekdays.slice() : [g.weekday]);
 
+  // ---- the last session of the month note: only inside the last 7 days of the month
+  function lastSessionOfMonth(days, month) {
+    const parts = String(month || '').split('-');
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    if (!y || !m) return '';
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    for (let d = lastDay; d >= 1; d--) {
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      if (!days || !days.length || days.indexOf(DAYS[(dt.getUTCDay() + 1) % 7]) >= 0) return dt.toISOString().slice(0, 10);
+    }
+    return '';
+  }
+  function monthEndOf(day) {
+    const parts = String(day || '').split('-');
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    if (!y || !m) return '';
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  }
+  function scheduledFrom(days, startISO, count) {
+    const out = [];
+    const list = (days && days.length) ? days : DAYS;
+    let t = Date.parse(String(startISO).slice(0, 10) + 'T00:00:00Z');
+    if (!t || !(count > 0)) return out;
+    for (let guard = 0; out.length < count && guard < 400; guard++) {
+      const dt = new Date(t);
+      if (list.indexOf(DAYS[(dt.getUTCDay() + 1) % 7]) >= 0) out.push(dt.toISOString().slice(0, 10));
+      t += 86400000;
+    }
+    return out;
+  }
+  function daysBetween(a, b) {
+    const t1 = Date.parse(String(a).slice(0, 10) + 'T00:00:00Z');
+    const t2 = Date.parse(String(b).slice(0, 10) + 'T00:00:00Z');
+    if (!t1 || !t2) return null;
+    return Math.round((t2 - t1) / 86400000);
+  }
+  function sessionsLeftLabel(n) {
+    if (n === 1) return 'حصة واحدة';
+    if (n === 2) return 'حصتين';
+    return n <= 10 ? n + ' حصص' : n + ' حصة';
+  }
+  // the note sits on the one session that is the student's last in this month, and only there
+  function lastOfMonthNote(block, days, day, markedToday) {
+    const monthEnd = monthEndOf(day);
+    if (!monthEnd) return null;
+    const dates = scheduledFrom(days, day, 62);
+    const today = String(day).slice(0, 10);
+    if (!dates.length || dates[0] !== today) return null; // the group does not meet on this date
+    const leftThisMonth = dates.filter((d) => d <= monthEnd).length;
+    if (!leftThisMonth) return null;
+    let left = leftThisMonth;
+    if (block) {
+      const includingToday = Math.max(0, block.remaining) + (markedToday ? 1 : 0);
+      if (includingToday <= 0) return null;
+      if (includingToday < left) left = includingToday; // his subscription ends before the month does
+    }
+    return left === 1 ? 'دي آخر حصة في الشهر' : null;
+  }
+
   const groupById = (id) => DB.groups.find((g) => g.id === id) || {};
   const studentById = (id) => DB.students.find((s) => s.id === id);
 
@@ -601,15 +662,21 @@ function createEngine(DB, sessionId, hooks) {
   function attendanceRowsFor(groupId, date) {
     const g = groupById(groupId);
     const sessions = DB.sessions[groupId] || {};
-    const outside = {};
+    const blocks = {};
     DB.enrollments.filter((e) => e.group_id === groupId).forEach((e) => {
       const b = blockState(e);
-      if (b && b.exhausted) outside[e.student_id] = b;
+      if (b) blocks[e.student_id] = b;
     });
-    const mark = (row) => Object.assign(row, { outside_block: !!outside[row.student_id],
-      block: outside[row.student_id] || null });
-    if (sessions[date]) return clone(sessions[date])
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')).map(mark);
+    const day = String(date || DB.today).slice(0, 10);
+    const days = daysOf(g);
+    const mark = (row) => {
+      const b = blocks[row.student_id] || null;
+      const out = !!(b && b.exhausted);
+      return Object.assign(row, { outside_block: out, block: out ? b : null,
+        block_bought: b ? b.bought : null,
+        sub_note: out ? null : lastOfMonthNote(b, days, day, !!(row && row.status)) });
+    };
+    if (sessions[date]) return clone(sessions[date]).map(mark);
     return DB.enrollments.filter((e) => e.group_id === groupId && e.status === 'active').map((e) => {
       const s = studentById(e.student_id) || {};
       return { student_id: e.student_id, code: s.code, name: s.name, enrollment_id: e.enrollment_id,
@@ -853,8 +920,7 @@ function createEngine(DB, sessionId, hooks) {
     if (p === '/api/students' && method === 'GET') {
       requirePage('students');
       return Promise.resolve(DB.students.map((s) => Object.assign({}, s, {
-        group_count: DB.enrollments.filter((e) => e.student_id === s.id && e.status === 'active').length }))
-        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')));
+        group_count: DB.enrollments.filter((e) => e.student_id === s.id && e.status === 'active').length })));
     }
     if (/^\/api\/students\/[^/]+$/.test(p) && method === 'GET') {
       const u = requireUser();
