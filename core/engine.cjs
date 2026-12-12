@@ -608,7 +608,8 @@ function createEngine(DB, sessionId, hooks) {
     });
     const mark = (row) => Object.assign(row, { outside_block: !!outside[row.student_id],
       block: outside[row.student_id] || null });
-    if (sessions[date]) return clone(sessions[date]).map(mark);
+    if (sessions[date]) return clone(sessions[date])
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')).map(mark);
     return DB.enrollments.filter((e) => e.group_id === groupId && e.status === 'active').map((e) => {
       const s = studentById(e.student_id) || {};
       return { student_id: e.student_id, code: s.code, name: s.name, enrollment_id: e.enrollment_id,
@@ -852,7 +853,8 @@ function createEngine(DB, sessionId, hooks) {
     if (p === '/api/students' && method === 'GET') {
       requirePage('students');
       return Promise.resolve(DB.students.map((s) => Object.assign({}, s, {
-        group_count: DB.enrollments.filter((e) => e.student_id === s.id && e.status === 'active').length })));
+        group_count: DB.enrollments.filter((e) => e.student_id === s.id && e.status === 'active').length }))
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')));
     }
     if (/^\/api\/students\/[^/]+$/.test(p) && method === 'GET') {
       const u = requireUser();
