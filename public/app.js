@@ -446,7 +446,7 @@ async function financePage(){
   const open=invoices.filter(i=>i.balance>0);const sum=open.reduce((a,i)=>a+i.balance,0);
   const rows=invoices.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
   const payRows=payments.slice(0,12).map(p=>[h(p.receipt_no),h(p.student_name),h(p.group_name),money(p.amount),h(p.method==='cash'?'نقدي':p.method==='instapay'?'إنستاباي':p.method==='bank_transfer'?'تحويل بنكي':p.method==='card'?'بطاقة':'أخرى'),fmtTime(p.paid_at),p.voided_at?badge('ملغى','red'):badge('سليم','green')]);
-  return pageHead('التحصيل والمتأخرات','الفواتير والدفعات منفصلة حسب اشتراك الطالب في كل مجموعة.',`<button class="btn btn-primary" data-issue-invoice="">إصدار فاتورة</button>`)+`<div class="grid stats-grid"> <div class="stat-card"><div class="stat-top"><span>إجمالي الفواتير المفتوحة</span><span class="stat-icon">${ico('alert')}</span></div><div class="stat-value">${money(sum)}</div></div><div class="stat-card"><div class="stat-top"><span>عدد الفواتير المستحقة</span><span class="stat-icon">${ico('audit')}</span></div><div class="stat-value">${open.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>إجمالي الإيصالات المعروضة</span><span class="stat-icon">${ico('wallet')}</span></div><div class="stat-value">${payments.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>طريقة الحساب</span><span class="stat-icon">${ico('calendar')}</span></div><div class="stat-value" style="font-size:16px">لكل مجموعة</div><div class="stat-foot">شهري أو كل 8 حصص</div></div></div>`+panel('الفواتير والمتأخرات',`<div class="search-row"><input class="search-input" id="invoice-search" placeholder="بحث باسم الطالب أو الكود أو المجموعة">${unpaidBtn}</div><div id="unpaid-note" class="small muted unpaid-note">${unpaidNoteHtml()}</div><div id="invoice-table">${invoiceTableHtml()}</div>`)+panel('آخر الإيصالات',table(['رقم الإيصال','الطالب','المجموعة','المبلغ','طريقة الدفع','التاريخ','الحالة'],payRows,'','t-pay'));
+  return pageHead('التحصيل والمتأخرات','الفواتير والدفعات منفصلة حسب اشتراك الطالب في كل مجموعة.',`<button class="btn btn-primary" data-issue-invoice="">إصدار فاتورة</button>`)+`<div class="grid stats-grid"> <div class="stat-card"><div class="stat-top"><span>إجمالي الفواتير المفتوحة</span><span class="stat-icon">${ico('alert')}</span></div><div class="stat-value" id="card-open-total">${money(sum)}</div></div><div class="stat-card"><div class="stat-top"><span>عدد الفواتير المستحقة</span><span class="stat-icon">${ico('audit')}</span></div><div class="stat-value" id="card-open-count">${open.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>إجمالي الإيصالات المعروضة</span><span class="stat-icon">${ico('wallet')}</span></div><div class="stat-value">${payments.length.toLocaleString('en-US')}</div></div><div class="stat-card"><div class="stat-top"><span>طريقة الحساب</span><span class="stat-icon">${ico('calendar')}</span></div><div class="stat-value" style="font-size:16px">لكل مجموعة</div><div class="stat-foot">شهري أو كل 8 حصص</div></div></div>`+panel('الفواتير والمتأخرات',`<div class="search-row"><input class="search-input" id="invoice-search" placeholder="بحث باسم الطالب أو الكود أو المجموعة">${unpaidBtn}</div><div id="unpaid-note" class="small muted unpaid-note">${unpaidNoteHtml()}</div><div id="invoice-table">${invoiceTableHtml()}</div>`)+panel('آخر الإيصالات',table(['رقم الإيصال','الطالب','المجموعة','المبلغ','طريقة الدفع','التاريخ','الحالة'],payRows,'','t-pay'));
 }
 async function expensesPage(){
   const items=await api('/api/finance/expenses');const total=items.filter(x=>x.expense_date.startsWith(CURRENT_MONTH)).reduce((a,x)=>a+x.amount,0);
@@ -746,14 +746,23 @@ function invoiceTableHtml(){
   const q=String(state.invoiceQuery||'').toLowerCase();
   if(state.unpaidOnly){
     const list=unpaidRows(q);
+    if(!list.length)return '<div class="empty">'+(q?'مفيش حد مطابق للبحث في اللي مدفعوش.':'مفيش حد مدفعش حاجة — كله مسدد.')+'</div>';
+    const payBtn=(r)=>isManager()?`<button type="button" class="btn btn-primary btn-sm" data-pay-dues="${h(r.student_id)}">دفع</button>`:'';
     const rows=list.map(r=>[
       `<strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}${r.invoices>1?' · '+r.invoices+' فواتير':''}</div>`,
       h(r.groups.join(' · ')||'—'),
-      `<span class="money">${money(r.balance)}</span>`,
+      `<div class="due-cell"><span class="money">${money(r.balance)}</span>${payBtn(r)}</div>`,
       r.paid>0?badge('دفع جزء','amber'):badge('مدفعش خالص','red'),
       guardianCell(r),
     ]);
-    return table(['الطالب','المجموعة','المتبقي','الحالة','التواصل مع ولي الأمر'],rows,q?'مفيش حد مطابق للبحث في اللي مدفعوش.':'مفيش حد مدفعش حاجة — كله مسدد.','t-inv');
+    const cards=list.map(r=>`<div class="unpaid-card">
+      <div class="uc-top"><strong>${h(r.name)}</strong>${r.paid>0?badge('دفع جزء','amber'):badge('مدفعش خالص','red')}</div>
+      <div class="uc-code small muted">${h(r.code)}${r.invoices>1?' · '+r.invoices+' فواتير':''}</div>
+      <div class="uc-group">${h(r.groups.join(' · ')||'—')}</div>
+      <div class="uc-due"><span class="money">${money(r.balance)}</span>${payBtn(r)}</div>
+      <div class="uc-contact">${guardianCell(r)}</div>
+    </div>`).join('');
+    return '<div class="unpaid-table-wrap">'+table(['الطالب','المجموعة','المتبقي','الحالة','التواصل مع ولي الأمر'],rows,'','t-inv')+'</div><div class="unpaid-cards">'+cards+'</div>';
   }
   const all=state.invoices.filter(i=>(i.student_name+i.student_code+i.group_name).toLowerCase().includes(q));
   const rows=all.map(i=>[`<strong>${h(i.student_name)}</strong><div class="small muted">${h(i.student_code)}</div>`,h(i.group_name),h(i.period_label),money(i.amount),money(i.paid),`<span class="money">${money(i.balance)}</span>`,invBadge(i),invActions(i)]);
@@ -770,6 +779,45 @@ function renderInvoiceTable(){
   if(el)el.innerHTML=invoiceTableHtml();
   const note=$('#unpaid-note');
   if(note)note.innerHTML=unpaidNoteHtml();
+}
+function updateUnpaidButton(){
+  const b=$('#unpaid-toggle');
+  if(!b)return;
+  const dues=duesByStudent();
+  const total=dues.reduce((a,r)=>a+Number(r.balance),0);
+  b.querySelector('.unpaid-count').textContent=dues.length.toLocaleString('en-US')+' طالب';
+  b.querySelector('.unpaid-total').textContent=money(total);
+}
+function updateFinanceCards(){
+  const open=state.invoices.filter(i=>i.balance>0);
+  const sum=open.reduce((a,i)=>a+Number(i.balance),0);
+  const total=$('#card-open-total');if(total)total.textContent=money(sum);
+  const count=$('#card-open-count');if(count)count.textContent=open.length.toLocaleString('en-US');
+}
+// Same payment action as everywhere else, opened from the dues list and applied in place.
+function duesPayModal(studentId){
+  const invs=(state.invoices||[]).filter(i=>i.student_id===studentId&&i.balance>0);
+  if(!invs.length){toast('مفيش فاتورة مفتوحة للطالب ده.');return;}
+  const first=invs[0];
+  const owed=invs.reduce((a,i)=>a+Number(i.balance),0);
+  const picker=invs.length>1
+    ? `<div class="field span-2"><label>الفاتورة *</label><select name="invoice_id" id="dues-invoice">${invs.map(i=>`<option value="${i.id}" data-balance="${i.balance}">${h(i.group_name)} · ${h(i.period_label)} · متبقي ${money(i.balance)}</option>`).join('')}</select></div>`
+    : `<input type="hidden" name="invoice_id" value="${first.id}">`;
+  const body=`<div class="notice">${h(first.student_name)} — ${h(first.code)}<br>عليه <strong>${money(owed)}</strong>${invs.length>1?' في '+invs.length+' فواتير':''}</div><form id="payment-form">${picker}<div class="form-grid"><div class="field"><label>المبلغ (جنيه) *</label><input name="amount" id="dues-amount" type="number" min="1" max="${first.balance}" required value="${first.balance}"></div><div class="field"><label>طريقة الدفع</label><select name="method"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option><option value="bank_transfer">تحويل بنكي</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></div><div class="field span-2"><label>ملاحظات</label><input name="note"></div></div></form>`;
+  modal('تسجيل دفعة',body,`<button class="btn btn-ghost" data-action="close-modal">إلغاء</button><button class="btn btn-primary" data-action="submit-dues-payment">تسجيل وإصدار إيصال</button>`);
+}
+async function refreshFinanceInPlace(){
+  const [invoices,payments]=await Promise.all([api('/api/finance/invoices'),api('/api/finance/payments')]);
+  state.invoices=invoices;state.payments=payments;
+  renderInvoiceTable();updateUnpaidButton();updateFinanceCards();
+}
+async function submitDuesPayment(){
+  const f=$('#payment-form');
+  const d=serializeForm(f);d.amount=Number(d.amount);
+  const r=await api('/api/finance/payments',{method:'POST',body:JSON.stringify(d)});
+  closeModal();toast(`تم تسجيل الدفعة. رقم الإيصال ${r.receipt_no}`);
+  await refreshFinanceInPlace();
+  receiptModal(r);
 }
 async function filterInvoices(q){state.invoiceQuery=q;renderInvoiceTable();}
 async function filterAudit(q){const all=await api('/api/audit?q='+encodeURIComponent(q));$('#audit-list').innerHTML=auditMarkup(all);}
@@ -1059,6 +1107,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       if(action==='scan-qr')return await scanQR();
       if(action==='close-modal'){window._qrActive?.();window._qrStream?.getTracks().forEach(t=>t.stop());window._qrStream=null;return closeModal();}
       if(action==='submit-payment')return await submitPayment();
+      if(action==='submit-dues-payment')return await submitDuesPayment();
       if(action==='submit-stock')return await submitStock();
       if(action==='save-template'){const id=e.target.dataset.id;const body=$('#template-form textarea').value;await api(`/api/messages/templates/${id}`,{method:'PUT',body:JSON.stringify({body})});closeModal();toast('تم تحديث قالب الرسالة');return await renderPage();}
       if(action==='print-receipt'){toast("في النسخة التجريبية الطباعة متوقفة، الإيصال ظاهر على الشاشة.",true);return;}
@@ -1087,6 +1136,11 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
     if(e.target.id==='group-search'){state.groupsQuery=e.target.value;await renderPage();}
     if(e.target.id==='grade-group'){state.gradesGroup=e.target.value;await renderPage();}
     if(e.target.id==='grade-month'){state.gradesMonth=e.target.value||CURRENT_MONTH;await renderPage();}
+    if(e.target.id==='dues-invoice'){
+      const opt=e.target.selectedOptions&&e.target.selectedOptions[0];
+      const amount=$('#dues-amount');
+      if(opt&&amount){amount.max=opt.dataset.balance;amount.value=opt.dataset.balance;}
+    }
   });
   $('#app').addEventListener('click',e=>{
     const unpaid=e.target.closest('#unpaid-toggle');
@@ -1114,6 +1168,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       const gEx=e.target.closest('[data-grade-exam]');if(gEx){state.gradesExam=gEx.dataset.gradeExam||'';state.gradesMax=gEx.dataset.gradeMax?Number(gEx.dataset.gradeMax):null;await renderPage();return;}
       const delG=e.target.closest('[data-del-grade]');if(delG)return await deleteGrade(delG.dataset.delGrade);
       const pay=e.target.closest('[data-pay-invoice]');if(pay)return await paymentModal(pay.dataset.payInvoice);
+      const payDues=e.target.closest('[data-pay-dues]');if(payDues)return duesPayModal(payDues.dataset.payDues);
       const stock=e.target.closest('[data-stock]');if(stock)return inventoryMoveModal(stock.dataset.stock,stock.dataset.name);
       const userPw=e.target.closest('[data-user-password]');if(userPw)return userPasswordModal(userPw.dataset.userPassword);
       const user=e.target.closest('[data-user-toggle]');if(user){const active=user.dataset.active==='1';await api(`/api/users/${user.dataset.userToggle}/status?active=${active}`,{method:'PATCH',body:'{}'});toast(active?'تم تفعيل الحساب':'تم تعطيل الحساب');return await renderPage();}
