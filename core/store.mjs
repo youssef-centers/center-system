@@ -62,6 +62,8 @@ const MIGRATIONS = `
 ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan text;
 ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan_expires_at timestamptz;
 ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan_note text;
+-- the TV link now comes in two shapes: the attendance screen and the honour board
+ALTER TABLE tv_links ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'attendance';
 `;
 
 export async function openStore(opts = {}) {
@@ -199,21 +201,23 @@ export async function openStore(opts = {}) {
       return r.rowCount || 0;
     },
 
-    /* ---- the centre's TV screen link (one per centre, stays put) ---- */
-    async ensureTvLink(centerId) {
-      const found = await q('SELECT token FROM tv_links WHERE center_id = $1 ORDER BY created_at DESC LIMIT 1', [centerId]);
+    /* ---- the centre's TV screen links: attendance screen and honour board, one each ---- */
+    async ensureTvLink(centerId, kind) {
+      const k = kind === 'top' ? 'top' : 'attendance';
+      const found = await q('SELECT token FROM tv_links WHERE center_id = $1 AND kind = $2 ORDER BY created_at DESC LIMIT 1', [centerId, k]);
       if (found.rows.length) return found.rows[0].token;
       const token = `tv_${randomUUID().replace(/-/g, '')}${randomUUID().replace(/-/g, '').slice(0, 8)}`;
-      await q('INSERT INTO tv_links (token, center_id) VALUES ($1, $2)', [token, centerId]);
+      await q('INSERT INTO tv_links (token, center_id, kind) VALUES ($1, $2, $3)', [token, centerId, k]);
       return token;
     },
-    async revokeTvLinks(centerId) {
-      const r = await q('DELETE FROM tv_links WHERE center_id = $1', [centerId]);
+    async revokeTvLinks(centerId, kind) {
+      const k = kind === 'top' ? 'top' : 'attendance';
+      const r = await q('DELETE FROM tv_links WHERE center_id = $1 AND kind = $2', [centerId, k]);
       return r.rowCount || 0;
     },
     async getTvLink(token) {
       if (!token) return null;
-      const r = await q('SELECT token, center_id, created_at FROM tv_links WHERE token = $1', [token]);
+      const r = await q('SELECT token, center_id, created_at, kind FROM tv_links WHERE token = $1', [token]);
       return r.rows[0] || null;
     },
 
