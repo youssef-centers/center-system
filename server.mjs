@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'tv-private-2026-12-12';
+const BUILD = 'demo-seed-sort-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1049,12 +1049,18 @@ async function handleApi(req, res, url) {
         return { student_id: a.student_id, code: st.code || '', name: st.name || '', group_id: en.group_id || '',
           group_name: a.group_name || '', guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '' };
       })
-      .filter((r) => !r.group_id || mine(groupOf(r.group_id)));
+      .filter((r) => !r.group_id || mine(groupOf(r.group_id)))
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'));
 
+    const paidByInv = {};
+    (doc.payments || []).forEach((p) => {
+      if (p.voided_at) return;
+      paidByInv[p.invoice_id] = (paidByInv[p.invoice_id] || 0) + Number(p.amount || 0);
+    });
     const owedBy = {};
     (doc.invoices || []).forEach((inv) => {
       if (inv.voided_at) return;
-      const bal = Number(inv.amount || 0) - Number(inv.paid || 0);
+      const bal = Number(inv.amount || 0) - (paidByInv[inv.id] || 0);
       if (!(bal > 0)) return;
       const row = owedBy[inv.student_id] || (owedBy[inv.student_id] = { balance: 0, invoices: 0 });
       row.balance += bal;
@@ -1151,7 +1157,7 @@ async function handleApi(req, res, url) {
         if (!q) return true;
         const hay = `${s.name || ''} ${s.code || ''}`.toLowerCase();
         return hay.includes(q) || (digits.length >= 3 && String(s.guardian_phone || '').replace(/\D/g, '').includes(digits));
-      }).slice(0, 25).map((s) => {
+      }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar')).slice(0, 25).map((s) => {
         const mine = groupsOf(s.id);
         const clash = mine.find((g) => g.id !== group.id && overlaps(g, group));
         return {
