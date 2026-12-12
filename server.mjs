@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'unpaid-pay3-2026-12-12';
+const BUILD = 'followup-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -814,9 +814,10 @@ async function handleApi(req, res, url) {
       const kind = body.kind === 'call' ? 'call' : 'note';
       const text = String(body.text || '').trim();
       if (!text) return sendJson(res, 400, { error: 'اكتب الملاحظة أو نتيجة المكالمة.' });
+      const about = /^\d{4}-\d{2}-\d{2}$/.test(String(body.about || '')) ? String(body.about) : null;
       const entry = { id: 'nt-' + Math.random().toString(36).slice(2, 10), student_id: st.id, kind, text,
         outcome: kind === 'call' ? String(body.outcome || '').trim() : '', next_follow_up: String(body.next_follow_up || '').slice(0, 10) || null,
-        at: new Date().toISOString(), by: user.name || user.username || '' };
+        about, at: new Date().toISOString(), by: user.name || user.username || '' };
       doc.student_notes.push(entry);
       await store.saveCenter(center.id, doc);
       return sendJson(res, 200, entry);
@@ -1128,6 +1129,20 @@ async function handleApi(req, res, url) {
         group_id: en.group_id, group_name: first.group_name || '', streak: run, last_absent: String(first.session_date).slice(0, 10) });
     });
     streaks.sort((a, b) => b.streak - a.streak || String(b.last_absent).localeCompare(String(a.last_absent)));
+
+    // A call about a specific absence marks that absence as followed up.
+    const followUps = {};
+    (doc.student_notes || []).forEach((n) => {
+      if (!n || n.kind !== 'call' || !n.about) return;
+      const key = n.student_id + '|' + String(n.about).slice(0, 10);
+      const seen = followUps[key];
+      if (!seen || String(n.at || '') > String(seen.at || '')) followUps[key] = n;
+    });
+    const withFollowUp = (row, about) => Object.assign(row, {
+      follow_up: followUps[row.student_id + '|' + String(about || '').slice(0, 10)] || null });
+    absences.forEach((r) => withFollowUp(r, today));
+    streaks.forEach((r) => withFollowUp(r, r.last_absent));
+    makeups.forEach((r) => withFollowUp(r, r.last_absent));
 
     return sendJson(res, 200, { date: today, absences, dues, makeups, streaks: streaks.slice(0, 20),
       counts: { absences: absences.length, dues: dues.length, makeups: makeups.length, streaks: streaks.length,
