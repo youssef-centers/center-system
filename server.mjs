@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'discount-ui-2026-12-12';
+const BUILD = 'tv-private-2026-12-12';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -773,6 +773,14 @@ async function handleApi(req, res, url) {
   /* ---- the TV screen link and its data ---- */
   if (p === '/api/tv-link' && method === 'POST') {
     if (user.role !== 'owner') return sendJson(res, 403, { error: 'لينك الشاشة للمالك بس.' });
+    const token = await store.ensureTvLink(center.id);
+    const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    return sendJson(res, 200, { token, url: proto + '://' + host + '/tv/' + token });
+  }
+  if (p === '/api/tv-link/revoke' && method === 'POST') {
+    if (user.role !== 'owner') return sendJson(res, 403, { error: 'لينك الشاشة للمالك بس.' });
+    await store.revokeTvLinks(center.id);
     const token = await store.ensureTvLink(center.id);
     const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
     const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
@@ -1772,16 +1780,12 @@ function tvModel(doc) {
     return { student_id: sid, name: st.name || '', code: st.code || '', grade: st.grade || '',
       exams: r.exams, pct: r.total ? Math.round((r.got * 1000) / r.total) / 10 : null };
   }).filter((r) => r.pct !== null).sort((a, b) => b.pct - a.pct || a.name.localeCompare(b.name, 'ar')).slice(0, 10);
-  const absences = (doc.attendanceRows || []).filter((a) => a.session_date === today && a.status === 'absent')
-    .map((a) => {
-      const st = studentOf(a.student_id);
-      const en = (doc.enrollments || []).find((e) => e.student_id === a.student_id && (groupOf(e.group_id).name || '') === a.group_name);
-      return { name: st.name || '', code: st.code || '', group_name: a.group_name || '', group_id: en ? en.group_id : '' };
-    });
+  // A wall screen shows how many were absent, not who: names stay in the staff register.
+  const absencesCount = (doc.attendanceRows || []).filter((a) => a.session_date === today && a.status === 'absent').length;
   const center = (doc.me && doc.me.center) || {};
   const attRows = (doc.attendanceRows || []).filter((a) => a.session_date === today && a.status);
   const here = attRows.filter((a) => a.status === 'present' || a.status === 'late').length;
-  return { center_name: center.name || 'السنتر', date: today, top, absences,
+  return { center_name: center.name || 'السنتر', date: today, top, absences_count: absencesCount,
     attendance_pct: attRows.length ? Math.round((here * 1000) / attRows.length) / 10 : null };
 }
 
@@ -1789,7 +1793,7 @@ function renderTvPage(model) {
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const topRows = model.top.map((t, i) => '<tr><td class="rk">' + (i + 1) + '</td><td class="nm">' + esc(t.name) +
     '<div class="sm">' + esc(t.code) + (t.grade ? ' · ' + esc(t.grade) : '') + '</div></td><td class="pc"><span dir="ltr">' + t.pct + '%</span></td></tr>').join('');
-  const absRows = model.absences.map((a) => '<li><strong>' + esc(a.name) + '</strong><span class="sm">' + esc(a.group_name) + '</span></li>').join('');
+  const absent = Number(model.absences_count || 0);
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
 <title>${esc(model.center_name)} — شاشة السنتر</title>
@@ -1807,12 +1811,14 @@ tr:last-child td{border-bottom:0}.rk{width:52px;color:#ffd166;font-weight:700;fo
 ul{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-between;gap:12px;padding:13px 6px;border-bottom:1px solid #1d3a58;font-size:22px}
 li:last-child{border-bottom:0}li strong{font-weight:700}
 .empty{color:#9fb6cd;font-size:20px}
+.big{margin:6px 0 4px;font-size:96px;font-weight:800;line-height:1;color:#ff8f8f;text-align:center}
+.big.ok{color:#7ee0a3}
 footer{padding:14px 34px;color:#7f97ae;font-size:15px;display:flex;justify-content:space-between}
 </style></head><body>
 <header><h1>${esc(model.center_name)}</h1><div class="d">${esc(model.date)}${model.attendance_pct === null ? '' : ' · حضور النهاردة <span dir="ltr">' + model.attendance_pct + '%</span>'}</div></header>
 <main>
 <section><h2>أوائل الطلبة</h2>${topRows ? '<table>' + topRows + '</table>' : '<p class="empty">مفيش درجات مسجلة لسه.</p>'}</section>
-<section><h2>غياب النهاردة (${model.absences.length})</h2>${absRows ? '<ul>' + absRows + '</ul>' : '<p class="empty">مفيش غياب متسجل النهاردة.</p>'}</section>
+<section><h2>غياب النهاردة</h2>${absent ? '<p class="big">' + absent + '</p><p class="empty">' + (absent === 1 ? 'طالب غايب النهاردة' : 'طلبة غايبين النهاردة') + '</p>' : '<p class="big ok">0</p><p class="empty">مفيش غياب متسجل النهاردة</p>'}</section>
 </main>
 <footer><span>بيتحدث لوحده كل دقيقة</span><span>شاشة السنتر</span></footer>
 </body></html>`;

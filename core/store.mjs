@@ -207,6 +207,10 @@ export async function openStore(opts = {}) {
       await q('INSERT INTO tv_links (token, center_id) VALUES ($1, $2)', [token, centerId]);
       return token;
     },
+    async revokeTvLinks(centerId) {
+      const r = await q('DELETE FROM tv_links WHERE center_id = $1', [centerId]);
+      return r.rowCount || 0;
+    },
     async getTvLink(token) {
       if (!token) return null;
       const r = await q('SELECT token, center_id, created_at FROM tv_links WHERE token = $1', [token]);
