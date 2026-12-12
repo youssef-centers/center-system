@@ -462,3 +462,24 @@ html[data-scale="1.1"] .app-shell{zoom:1.08}
 .unpaid-btn.is-on .unpaid-total{color:#fff}
 .unpaid-note{margin:-6px 0 12px;line-height:1.7}
 .unpaid-note:empty{display:none}
+
+/* «مدفعوش» list: one row per student on a wide screen, a card per student on a phone. */
+.due-cell{display:flex;align-items:center;gap:10px;justify-content:flex-start}
+.unpaid-cards{display:none}
+.unpaid-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 13px;box-shadow:0 2px 8px rgba(16,43,70,.04)}
+.unpaid-card .uc-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.unpaid-card .uc-top strong{font-size:15px}
+.unpaid-card .uc-code{margin-top:1px}
+.unpaid-card .uc-group{margin-top:6px;font-size:12px;color:var(--ink);line-height:1.5;word-break:break-word}
+.unpaid-card .uc-due{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.unpaid-card .uc-due .money{font-size:19px}
+.unpaid-card .uc-contact{margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+.unpaid-card .uc-contact .small.muted{width:100%}
+@media(max-width:760px){
+  .unpaid-table-wrap{display:none}
+  .unpaid-cards{display:grid;gap:10px}
+  .search-row{flex-wrap:wrap}
+  .search-input{max-width:none}
+  .unpaid-btn{width:100%;justify-content:center}
+  .unpaid-note{margin-top:0}
+}
