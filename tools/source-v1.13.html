@@ -2754,7 +2754,14 @@ async function refreshFinanceInPlace(){
 async function submitDuesPayment(){
   const f=$('#payment-form');
   const d=serializeForm(f);d.amount=Number(d.amount);
-  const r=await api('/api/finance/payments',{method:'POST',body:JSON.stringify(d)});
+  let r;
+  try{
+    r=await api('/api/finance/payments',{method:'POST',body:JSON.stringify(d)});
+  }catch(err){
+    // someone else may have collected it in the meantime: show the truth, then the error
+    await refreshFinanceInPlace();
+    throw err;
+  }
   closeModal();toast(`تم تسجيل الدفعة. رقم الإيصال ${r.receipt_no}`);
   await refreshFinanceInPlace();
   receiptModal(r);
@@ -3082,13 +3089,15 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       if(opt&&amount){amount.max=opt.dataset.balance;amount.value=opt.dataset.balance;}
     }
   });
-  $('#app').addEventListener('click',e=>{
+  $('#app').addEventListener('click',async e=>{
     const unpaid=e.target.closest('#unpaid-toggle');
     if(unpaid){
       state.unpaidOnly=!state.unpaidOnly;
       unpaid.classList.toggle('is-on',state.unpaidOnly);
       unpaid.setAttribute('aria-pressed',state.unpaidOnly?'true':'false');
-      renderInvoiceTable();
+      // opening the call list reads the invoices again, so it never shows someone who already paid
+      if(state.unpaidOnly){try{await refreshFinanceInPlace();}catch(err){renderInvoiceTable();}}
+      else renderInvoiceTable();
     }
   });
   $('#app').addEventListener('input',e=>{
