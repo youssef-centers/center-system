@@ -2337,7 +2337,7 @@ boot();
       const st = STATE[s.state] || STATE.open;
       const live = rowState(s);
       const pct = s.students ? Math.round((s.recorded / s.students) * 100) : 0;
-      return '<button type="button" class="ses-row ' + live.cls + '" data-session-group="' + esc(s.id) + '">' +
+      return '<button type="button" class="ses-row ' + live.cls + '" data-session-group="' + esc(s.id) + '" data-session-date="' + esc(s.date || '') + '">' +
         '<span class="ses-code"><strong dir="ltr">' + esc(s.code) + '</strong><span class="small muted">حصة ' + esc(s.number) + '</span></span>' +
         '<span class="ses-main"><strong>' + esc(s.name) + '</strong><span class="small muted">' + esc(s.teacher || 'بدون معلم') + '</span></span>' +
         '<span class="ses-time"><span><bdi>' + esc(window.t12(s.starts_at)) + '</bdi> - <bdi>' + esc(window.t12(s.ends_at)) + '</bdi></span>' +
@@ -2376,6 +2376,7 @@ boot();
     if (!row) return;
     e.preventDefault();
     state.attendanceGroup = row.dataset.sessionGroup;
+    if (row.dataset.sessionDate) state.attendanceDate = row.dataset.sessionDate;
     navigate('attendance');
   });
 

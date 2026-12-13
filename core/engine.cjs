@@ -7,7 +7,9 @@ function createEngine(DB, sessionId, hooks) {
   const centerName = () => ((DB.settings && DB.settings.center_name) || DB.me.center.name);
   const OWNER_NAME = DB.me.user.name;
   const pad2 = (n) => String(n).padStart(2, '0');
-  const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+  // the centre's day is Cairo's day, whatever timezone the host runs in
+  const CENTRE_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const todayISO = () => CENTRE_DAY.format(new Date());
   const monthISO = () => todayISO().slice(0, 7);
 
   // ---------- session and permissions (the server owns login and password hashing)

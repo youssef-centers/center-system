@@ -19,15 +19,19 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'tvtop2-2026-12-12';
+const BUILD = 'todaycairo-2026-12-13';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
 /* ------------------------------------------------------------------ helpers */
+// The centre's day is Cairo's day. The host runs in UTC, so between midnight and
+// 02:00 Cairo a plain local date still says yesterday and the dashboard and the
+// attendance sheet disagree about which day they are on.
+const CENTRE_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+});
 function todayISO() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return CENTRE_DAY.format(new Date());
 }
 
 function emptyCenterDoc({ centerId, centerCode, centerName, ownerName, ownerUsername, ownerId, phone }) {
@@ -490,7 +494,7 @@ async function handleApi(req, res, url) {
   /* ---- this month against last month ---- */
   if (p === '/api/compare' && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية هذه المقارنة.' });
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const monthOf = (iso) => String(iso || '').slice(0, 7);
     const thisMonth = monthOf(today);
     const prevOf = (m) => {
@@ -538,7 +542,7 @@ async function handleApi(req, res, url) {
   /* ---- subscriptions that run out within the next week ---- */
   if (p === '/api/renewals' && method === 'GET') {
     if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة الاشتراكات.' });
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const days = Math.max(1, Math.min(60, Number(url.searchParams.get('days') || 7)));
     const addMonths = (iso, n) => {
       const p = String(iso).slice(0, 10).split('-').map(Number);
@@ -599,7 +603,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/leads' || /^\/api\/leads\/[^/]+(\/convert)?$/.test(p)) {
     if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة الطلاب الجدد.' });
     const STATUS = ['new', 'contacted', 'trial', 'enrolled', 'lost'];
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     doc.leads = doc.leads || [];
     const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
     const view = (l) => ({
@@ -716,7 +720,7 @@ async function handleApi(req, res, url) {
   if (p === '/api/today-sessions' && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض حصص اليوم.' });
     const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const parts = String(today).split('-');
     const dow = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))).getUTCDay();
     const dayName = AR_DAYS[dow];
@@ -758,6 +762,7 @@ async function handleApi(req, res, url) {
           present: rows.filter((r) => r.status === 'present').length,
           state: state,
           open_index: i,
+          date: today,
         };
       })
       .sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)));
@@ -908,7 +913,7 @@ async function handleApi(req, res, url) {
   /* ---- make-up and one-to-one sessions, booked with a time ---- */
   if (p === '/api/makeups' || /^\/api\/makeups\/[^/]+$/.test(p)) {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية إدارة حصص التعويض.' });
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
     const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
     const studentOf = (id) => (doc.students || []).find((x) => x.id === id) || {};
@@ -994,7 +999,7 @@ async function handleApi(req, res, url) {
   /* ---- how each teacher's groups are actually doing ---- */
   if (p === '/api/teachers/performance' && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض أداء المعلمين.' });
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const days = Math.max(7, Math.min(180, Number(url.searchParams.get('days') || 30)));
     const since = new Date(new Date(today + 'T00:00:00Z').getTime() - days * 86400000).toISOString().slice(0, 10);
     const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
@@ -1037,7 +1042,7 @@ async function handleApi(req, res, url) {
   /* ---- the secretary's board: what needs a hand today ---- */
   if (p === '/api/today-board' && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض لوحة اليوم.' });
-    const today = doc.today || new Date().toISOString().slice(0, 10);
+    const today = todayISO();
     const days = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
     const mine = (g) => user.role !== 'teacher' || g.teacher_id === user.id;
     const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
@@ -1824,7 +1829,7 @@ async function serveReport(req, res, url) {
 
 /* ---- the centre's TV screen: who is at the top, and who is absent today ---- */
 function tvModel(doc) {
-  const today = doc.today || new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const studentOf = (id) => (doc.students || []).find((x) => x.id === id) || {};
   const groupOf = (id) => (doc.groups || []).find((g) => g.id === id) || {};
   const byStudent = {};
