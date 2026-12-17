@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-18e';
+const BUILD_ID = 'ui-2026-12-18f';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
@@ -277,7 +277,7 @@ const OVERRIDES = `<script>
       await renderPage();
       toast('تم إنشاء حساب السنتر. أهلاً بيك.');
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }, true);
 
@@ -289,7 +289,10 @@ const OVERRIDES = `<script>
       state.page = state.user.role === 'parent' ? 'parent' : (state.user.role === 'student' ? 'my-grades' : 'dashboard');
       await window.DEMO.loadSettings();
       await renderPage();
-    } catch (e) { renderLogin(); }
+    } catch (e) {
+      if (isNetErr(e) && window.OfflineAtt && window.OfflineAtt.restoreSession()) { await renderPage(); return; }
+      renderLogin();
+    }
   };
 
   const _login = login;
@@ -302,14 +305,16 @@ const OVERRIDES = `<script>
       state.user = r.user; state.csrf = r.csrf_token;
       state.page = state.user.role === 'parent' ? 'parent' : (state.user.role === 'student' ? 'my-grades' : 'dashboard');
       const m = await api('/api/auth/me'); state.center = m.center;
+      if (window.OfflineAtt) window.OfflineAtt.saveSession({ user: r.user, center: m.center });
       await window.DEMO.loadSettings();
       await renderPage();
-    } catch (e) { toast(e.message, true); }
+    } catch (e) { toast(uiError(e), true); }
   };
 
   const _logout = logout;
   logout = async function () {
     try { await window.DEMO.api('/api/auth/logout', { method: 'POST', body: '{}' }); } catch (e) {}
+    if (window.OfflineAtt) window.OfflineAtt.clearSession();
     state.user = null; state.csrf = '';
     renderLogin();
   };
