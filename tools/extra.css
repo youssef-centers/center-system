@@ -289,8 +289,8 @@ html{overflow-x:clip}
     overflow:hidden !important;
   }
   .sidebar{display:none}
-  .sidebar.open{display:flex;animation:drawerIn .28s cubic-bezier(.22,.8,.28,1) both}
-  .sidebar.closing{display:flex;animation:drawerOut .22s cubic-bezier(.4,0,.7,.35) both}
+  .sidebar.open{display:flex;animation:drawerIn .3s cubic-bezier(.4,0,.2,1) both}
+  .sidebar.closing{display:flex;animation:drawerOut .24s cubic-bezier(.4,0,.9,.4) both}
   .drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding:calc(env(safe-area-inset-top,0px) + 12px) 2px 10px;border-bottom:1px solid var(--line)}
   .drawer-head .nav-label{padding:0;font-size:12px}
   .drawer-close{width:34px;height:34px;flex:none;border-radius:10px;background:var(--primary-soft,#eef3f9);color:var(--primary,#1763a6);display:grid;place-items:center;font-size:15px;line-height:1;border:0;cursor:pointer}
