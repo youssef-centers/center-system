@@ -3,7 +3,8 @@
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 
-const CODE = String(process.env.KEEP_CODE || 'CODE-REDACTED').trim().toUpperCase();
+const CODE = String(process.env.KEEP_CODE || '').trim().toUpperCase();
+if (!CODE) { console.error('set KEEP_CODE to the centre code to check'); process.exit(1); }
 const BASE = process.env.LIVE_BASE || 'https://center-system-r1ck.onrender.com';
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 

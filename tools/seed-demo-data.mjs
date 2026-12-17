@@ -3,7 +3,7 @@
 // Every record it writes carries demo: true so tools/remove-demo-data.mjs can take it all out again.
 // Real records in the centre are never touched: the script only appends, and it refuses to run twice.
 //
-//   SEED_CENTER_CODE=CODE-REDACTED node tools/seed-demo-data.mjs
+//   SEED_CENTER_CODE=<centre code> node tools/seed-demo-data.mjs
 //
 import { openStore } from '../core/store.mjs';
 import { hashPassword } from '../core/auth.mjs';

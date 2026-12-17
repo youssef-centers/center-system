@@ -1,4 +1,5 @@
-// Reset the owner password for centre CODE-REDACTEDDU (user "yos").
+// Reset an owner password. Set CENTRE_CODE and OWNER_USERNAME; nothing about a
+// real centre belongs in the repository.
 // The new password is generated here, written to a private file, hashed into the
 // database, and verified with a real login. It is never printed.
 import { randomBytes } from 'node:crypto';
@@ -6,8 +7,9 @@ import { writeFileSync, chmodSync } from 'node:fs';
 import pg from 'pg';
 import { hashPassword } from '../core/auth.mjs';
 
-const CENTRE_CODE = 'CODE-REDACTEDDU';
-const USERNAME = 'yos';
+const CENTRE_CODE = String(process.env.CENTRE_CODE || '').trim().toUpperCase();
+const USERNAME = String(process.env.OWNER_USERNAME || '').trim().toLowerCase();
+if (!CENTRE_CODE || !USERNAME) { console.error('set CENTRE_CODE and OWNER_USERNAME'); process.exit(1); }
 const PW_FILE = '/downloads/.yos_pw';
 const BASE = 'https://center-system-r1ck.onrender.com';
 

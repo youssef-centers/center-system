@@ -11,11 +11,11 @@ function client() {
   let cookie = '';
   return {
     get cookie() { return cookie; },
-    async call(path, { method = 'GET', body, raw = false } = {}) {
+    async call(path, { method = 'GET', body, raw = false, headers = {} } = {}) {
       const type = raw ? 'application/x-www-form-urlencoded' : 'application/json';
       const res = await fetch(BASE + path, {
         method,
-        headers: { 'Content-Type': type, ...(cookie ? { Cookie: cookie } : {}) },
+        headers: { 'Content-Type': type, ...(cookie ? { Cookie: cookie } : {}), ...headers },
         redirect: raw ? 'manual' : 'follow',
         body: body === undefined ? undefined : (raw ? body : JSON.stringify(body)),
       });
@@ -104,6 +104,50 @@ try {
   const locked = await attacker.call('/api/auth/login', { method: 'POST', body: { username: 'owner1', password: 'NewOwnerPass456!' } });
   check('correct password is refused while locked (429)', locked.status === 429, locked);
   check('lock message mentions minutes', /دقيقة/.test(JSON.stringify(locked.data)), locked.data);
+
+  /* ---------- 4. rotating X-Forwarded-For must not buy extra attempts ----------
+     The chain below is the shape the live service actually produces: whatever the
+     client types comes first, then the caller the platform saw, then its CDN edge
+     and its internal proxy. Only the typed part changes here. */
+  const rotator = client();
+  const chain = (i) => `10.0.0.${i}, 198.51.100.${i}, 203.0.113.7, 172.71.1.1, 10.196.170.92`;
+  let rotLast = 0;
+  for (let i = 1; i <= 15; i++) {
+    const r = await rotator.call('/api/auth/login', {
+      method: 'POST',
+      headers: { 'X-Forwarded-For': chain(i) },
+      body: { username: 'rotator', password: 'wrong-' + i },
+    });
+    rotLast = r.status;
+  }
+  check('rotating the header cannot rotate the address (same caller locks)', rotLast === 429, rotLast);
+
+  const neighbour = client();
+  const neighbourLogin = await neighbour.call('/api/auth/login', {
+    method: 'POST',
+    headers: { 'X-Forwarded-For': chain(99) },
+    body: { username: 'owner1', password: freshPw },
+  });
+  check('a different user on the same caller is not locked out', neighbourLogin.status === 200, neighbourLogin);
+
+  /* ---------- 5. the Basic-auth shortcut is counted with the form ---------- */
+  const basic = (user, pass, i) => fetch(BASE + '/admin/login', {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(user + ':' + pass).toString('base64'),
+      'X-Forwarded-For': chain(i || 1),
+    },
+  });
+  let basicLast = 0;
+  for (let i = 1; i <= 10; i++) basicLast = (await basic('root', 'wrong-' + i, i)).status;
+  check('wrong Basic passwords end in 429', basicLast === 429, basicLast);
+  const basicRight = await basic('root', 'RootPass123!', 11);
+  check('Basic auth is refused while the panel is locked', basicRight.status === 429, basicRight.status);
+  const formWhileLocked = await client().call('/admin/login', {
+    method: 'POST', raw: true, headers: { 'X-Forwarded-For': chain(12) }, body: 'username=root&password=RootPass123!',
+  });
+  check('the form is locked by the same counter', formWhileLocked.status === 429, formWhileLocked.status);
 
   console.log(JSON.stringify({ ok: true, checks: results.length, results }, null, 1));
 } catch (err) {

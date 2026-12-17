@@ -3,7 +3,7 @@
 // matching rows inside the session map, keeps every status as it was, and refuses
 // if the target day already has a row for the same student in the same group.
 //
-//   FROM=2026-12-13 TO=2026-12-12 SEED_CENTER_CODE=CODE-REDACTED node tools/move-attendance-date.mjs
+//   FROM=2026-12-13 TO=2026-12-12 SEED_CENTER_CODE=<centre code> node tools/move-attendance-date.mjs
 //   ... --apply
 import { openStore } from '../core/store.mjs';
 

@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-17d';
+const BUILD = 'secure-2026-12-17e';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -281,21 +281,21 @@ const loginAttempts = new Map();
 const softUser = new Map();
 const softIp = new Map();
 
-// Private, loopback and link-local addresses are the platform's own hops.
-const isInternalIp = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i.test(ip);
-
+/* Which address in X-Forwarded-For is the caller.
+   Checked against the live service: anything the client puts in that header
+   survives at the FRONT of the chain, and the platform appends two hops after
+   the caller it actually saw (its CDN edge, then its own internal proxy):
+     [client-typed..., real caller, cdn edge, 10.x]
+   So the caller sits PLATFORM_HOPS entries from the end. Typed values are
+   ignored no matter how many the client sends. If the hosting shape ever
+   changes, PLATFORM_HOPS is the one knob to turn. */
+const PLATFORM_HOPS = Number(process.env.PLATFORM_HOPS || 2);
 function clientIp(req) {
   const hops = String(req.headers['x-forwarded-for'] || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
-  // Checked against the live service: whatever the client puts in
-  // X-Forwarded-For survives at the FRONT of the chain, and the platform appends
-  // the address it actually saw, then its CDN edge, then its own internal hop:
-  //   [client-typed..., real caller, cdn edge, 10.x]
-  // So the caller is the entry just before the edge, and anything the client
-  // typed is ignored no matter how many values it sends.
-  const tail = hops.filter((h) => !isInternalIp(h));
-  if (!tail.length) return req.socket.remoteAddress || 'unknown';
-  return tail.length >= 2 ? tail[tail.length - 2] : tail[0];
+  if (!hops.length) return req.socket.remoteAddress || 'unknown';
+  const i = hops.length - 1 - PLATFORM_HOPS;
+  return i >= 0 ? hops[i] : hops[0];
 }
 const throttleKey = (req, username) => `${String(username || '').toLowerCase()}|${clientIp(req)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1530,16 +1530,27 @@ const adminCookieValue = () => {
   return createHmac('sha256', `${wantUser}:${wantPass}`).update('center-admin').digest('hex');
 };
 
+const adminThrottleKey = (req) => 'admin|' + clientIp(req);
+
+// Every way into /admin is counted in the same bucket: the login form and the
+// Authorization: Basic shortcut. A wrong Basic header is a wrong password and
+// must cost the same as a wrong form, or the panel is open to guessing.
 function adminAuth(req) {
   const wantUser = process.env.PLATFORM_ADMIN_USER || '';
   const wantPass = process.env.PLATFORM_ADMIN_PASSWORD || '';
   if (!wantUser || !wantPass) return 'disabled';
   if (parseCookies(req).sc_admin === adminCookieValue()) return 'ok';
   const header = String(req.headers.authorization || '');
-  if (header.startsWith('Basic ')) {
-    const [u, ...rest] = Buffer.from(header.slice(6), 'base64').toString('utf8').split(':');
-    if (u === wantUser && rest.join(':') === wantPass) return 'ok';
+  if (!header.startsWith('Basic ')) return 'deny';
+  const key = adminThrottleKey(req);
+  if (lockedFor(key) > 0) return 'locked';
+  const [u, ...rest] = Buffer.from(header.slice(6), 'base64').toString('utf8').split(':');
+  if (u === wantUser && rest.join(':') === wantPass) {
+    clearFailures(key);
+    softUser.delete('admin');
+    return 'ok';
   }
+  noteFailure(key, req, 'admin');
   return 'deny';
 }
 
@@ -1557,13 +1568,16 @@ async function handleAdmin(req, res, url) {
   }
   const state = adminAuth(req);
 
+  // a locked panel answers nothing until the window passes, whichever way the
+  // credentials arrived
+  const adminKey = adminThrottleKey(req);
+  const held = lockedFor(adminKey);
+  if (held > 0 && state !== 'ok') {
+    res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end('<meta charset="utf-8"><p dir="rtl" style="font:18px sans-serif;padding:40px;text-align:center">محاولات دخول كتير. جرّب تاني بعد ' + held + ' دقيقة.</p>');
+  }
+
   if (url.pathname === '/admin/login' && req.method === 'POST') {
-    const adminKey = 'admin|' + clientIp(req);
-    const held = lockedFor(adminKey);
-    if (held > 0) {
-      res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end('<meta charset="utf-8"><p dir="rtl" style="font:18px sans-serif;padding:40px;text-align:center">محاولات دخول كتير. جرّب تاني بعد ' + held + ' دقيقة.</p>');
-    }
     const pause = softDelayMs(req, 'admin');
     if (pause > 0) await sleep(pause);
     const body = await readForm(req);

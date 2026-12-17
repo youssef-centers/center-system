@@ -271,8 +271,8 @@ export function renderReportPage(model, opts = {}) {
 </head>
 <body>
 <div class="actions no-print">
-  <button class="btn" onclick="window.print()">طباعة / حفظ PDF</button>
-  <button class="btn ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText(location.href).then(function(){this.textContent='تم نسخ اللينك'}.bind(this))">نسخ اللينك</button>
+  <button class="btn" type="button" data-print>طباعة / حفظ PDF</button>
+  <button class="btn ghost" type="button" data-copy>نسخ اللينك</button>
 </div>
 <div class="sheet">
   <div class="top">
@@ -334,6 +334,7 @@ export function renderReportPage(model, opts = {}) {
   </div>
 </div>
 <p class="note no-print">اللينك ده خاص بولي أمر الطالب. أي حد معاه اللينك يقدر يفتحه، فمتبعتوش في جروبات عامة.</p>
+<script src="/print.js" defer></script>
 </body>
 </html>`;
 }

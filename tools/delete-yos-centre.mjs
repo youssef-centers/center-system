@@ -1,9 +1,10 @@
-// Delete the "yos" centre (CODE-REDACTEDDU) and prove the remaining centre still works.
+// Delete one centre and prove the other still works: KEEP_CODE / DROP_CODE.
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 
-const KEEP = 'CODE-REDACTED';
-const DROP = 'CODE-REDACTEDDU';
+const KEEP = String(process.env.KEEP_CODE || '').trim().toUpperCase();
+const DROP = String(process.env.DROP_CODE || '').trim().toUpperCase();
+if (!KEEP || !DROP) { console.error('set KEEP_CODE and DROP_CODE'); process.exit(1); }
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 
 const before = await pool.query('SELECT code, name, id FROM centers ORDER BY created_at');

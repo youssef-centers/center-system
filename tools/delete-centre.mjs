@@ -3,7 +3,8 @@
 import pg from 'pg';
 
 const DROP = String(process.env.DROP_CODE || '').trim().toUpperCase();
-const KEEP = String(process.env.KEEP_CODE || 'CODE-REDACTED').trim().toUpperCase();
+const KEEP = String(process.env.KEEP_CODE || '').trim().toUpperCase();
+if (!KEEP) { console.error('set KEEP_CODE to the centre code that must survive'); process.exit(1); }
 if (!DROP) { console.error('set DROP_CODE'); process.exit(1); }
 if (DROP === KEEP) { console.error('refusing to delete the protected centre'); process.exit(1); }
 
