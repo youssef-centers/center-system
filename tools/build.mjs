@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-18f';
+const BUILD_ID = 'ui-2026-12-18g';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');

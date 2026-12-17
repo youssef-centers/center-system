@@ -244,7 +244,7 @@
     if (!syncing && !queued && !lastConflicts.length && lastSyncAt && online) {
       text = 'متصل بالسيرفر — آخر مزامنة ' + timeOf(lastSyncAt);
     }
-    if (cachedAt) text = 'نسخة محفوظة على الجهاز من ' + timeOf(cachedAt) + ' — ' + (online ? 'اتصل بالسيرفر للتحديث' : 'مفيش نت');
+    if (cachedAt && !queued && !lastConflicts.length) text = 'نسخة محفوظة على الجهاز من ' + timeOf(cachedAt) + ' — ' + (online ? 'اتصل بالسيرفر للتحديث' : 'مفيش نت');
     const btn = queued && !syncing
       ? '<button type="button" class="btn btn-sm btn-secondary" data-action="sync-now">زامن الآن</button>'
       : '';
