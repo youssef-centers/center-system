@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-18d';
+const BUILD_ID = 'ui-2026-12-18e';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
@@ -377,6 +377,9 @@ work = work.replace('</body>', '<script>\n' + THEME_PANEL + '\n</script>\n</body
 const COMPARE_PANEL = fs.readFileSync('/downloads/center-system/tools/compare-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + COMPARE_PANEL + '\n</script>\n</body>');
 
+const OFFLINE_ATT = fs.readFileSync('/downloads/center-system/tools/offline-attendance.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + OFFLINE_ATT + '\n</script>\n</body>');
+
 /* ---------------- 5. split the bundle so the shell paints first ---------------- */
 // something on screen before the app script runs
 work = work.replace('<div id="app"></div>',
@@ -409,6 +412,7 @@ fs.writeFileSync('/downloads/center-system/public/app.js', jsOut);
 // the one script the report card loads, so its copy button works under a CSP
 // that allows same-origin scripts only
 fs.copyFileSync('/downloads/center-system/tools/page-actions.js', '/downloads/center-system/public/page-actions.js');
+fs.copyFileSync('/downloads/center-system/tools/sw.js', '/downloads/center-system/public/sw.js');
 
 const stamp = createHash('sha1').update(cssOut).update(jsOut).digest('hex').slice(0, 8);
 work = work.replace('</head>', '<link rel="stylesheet" href="/app.css?v=' + stamp + '">\n</head>');

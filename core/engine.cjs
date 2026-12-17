@@ -1158,8 +1158,21 @@ function createEngine(DB, sessionId, hooks) {
           status: r.status, note: r.note || '' };
       });
       const existing = (DB.sessions[gid] && DB.sessions[gid][date]) || attendanceRowsFor(gid, date);
+      const offlineSync = body.offline_sync === true;
+      const conflicts = [];
+      const applicable = offlineSync ? rows.filter((r) => {
+        const cur = existing.find((x) => x.student_id === r.student_id);
+        const curStatus = cur ? String(cur.status || '') : '';
+        const baseStatus = String(r.base_status || '');
+        if (cur && curStatus && curStatus !== baseStatus) {
+          conflicts.push({ student_id: r.student_id, name: cur.name || '',
+            device_status: r.status, server_status: curStatus });
+          return false;
+        }
+        return true;
+      }) : rows;
       const merged = existing.map((row) => {
-        const upd = rows.find((r) => r.student_id === row.student_id);
+        const upd = applicable.find((r) => r.student_id === row.student_id);
         return upd ? Object.assign({}, row, { status: upd.status, note: upd.note }) : row;
       });
       DB.sessions[gid] = DB.sessions[gid] || {};
@@ -1176,7 +1189,7 @@ function createEngine(DB, sessionId, hooks) {
       });
       DB.audit.unshift({ actor_name: actorName(), action: 'تسجيل/تعديل حضور', entity_type: 'attendance',
         entity_id: gid, created_at: new Date().toISOString(), before_json: null, after_json: null });
-      return Promise.resolve({ ok: true, saved: rows.length, session_id: 'demo', absence_messages: links });
+      return Promise.resolve({ ok: true, saved: applicable.length, applied: applicable.length, conflicts, session_id: 'demo', absence_messages: links });
     }
     if (p === '/api/grades' && method === 'POST') {
       const u = requireUser();

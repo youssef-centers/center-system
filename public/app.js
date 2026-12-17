@@ -171,6 +171,7 @@ function uiError(e, fallback){
   if(/unexpected token|is not a function|is not defined|cannot read|reading '|undefined is not|null is not|script error|out of memory/i.test(raw))return 'حصل خطأ غير متوقع في الشاشة. حدّث الصفحة وجرّب تاني.';
   return raw;
 }
+function isNetErr(e){return !!(e&&(e.offline||e.status===0||/failed to fetch|networkerror|load failed|fetch failed/i.test(String(e&&e.message||''))));}
 function pageHead(title, sub='', actions='') { return `<div class="page-head"><div><h1>${h(title)}</h1><p>${h(sub)}</p></div><div class="head-actions">${actions}</div></div>`; }
 function panel(title, body, actions='') { return `<section class="panel"><div class="panel-head"><h2>${title}</h2>${actions}</div>${body}</section>`; }
 function foldPanel(title, body, open) { return `<details class="panel collapsible"${open?' open':''}><summary>${title}</summary><div class="fold-body">${body}</div></details>`; }
@@ -192,21 +193,21 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18d</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18e</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
-  try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
-  catch { renderLogin(); }
+  try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(window.OfflineAtt)OfflineAtt.saveSession(me);if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
+  catch(e){ if(isNetErr(e)&&window.OfflineAtt&&OfflineAtt.restoreSession()){await renderPage();return;} renderLogin(); }
 }
 function renderLogin(){
   $('#app').innerHTML=`<div class="login-shell"><section class="login-visual">${brandMark()}<div class="login-center">${h(centerNameNow())}</div><h1>إدارة سنترك<br>من مكان واحد.</h1><p>منصة موحدة لإدارة الطلاب والمجموعات والحضور والتحصيل المالي، مع سجل واضح لكل إجراء.</p></section><section class="login-panel"><form class="login-card" id="login-form">${brandMark("margin-bottom:22px")}<h2>تسجيل الدخول</h2><p>أدخل بيانات حسابك للمتابعة إلى لوحة التحكم.</p><div class="field"><label for="username">اسم المستخدم</label><input id="username" name="username" autocomplete="username" required autofocus placeholder="اسم المستخدم"></div><div class="field"><label for="password">كلمة المرور</label><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="كلمة المرور"></div><div class="field"><label for="center_code">رمز السنتر (اختياري إذا كان اسم المستخدم فريدًا)</label><input id="center_code" name="center_code" autocomplete="organization" placeholder="رمز السنتر"></div><button class="btn btn-primary" style="width:100%;margin-top:12px" type="submit">دخول إلى النظام</button><p class="small muted" style="margin-top:18px">لبيانات الدخول الأولية، راجع مسؤول إعداد النظام.</p></form></section></div>`;
 }
 async function login(form){
   const fd=new FormData(form);
-  try { const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),center_code:fd.get('center_code')||null})});state.user=r.user;state.csrf=r.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';else state.page='dashboard';const m=await api('/api/auth/me');state.center=m.center;await renderPage(); }
+  try { const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),center_code:fd.get('center_code')||null})});state.user=r.user;state.csrf=r.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';else state.page='dashboard';const m=await api('/api/auth/me');state.center=m.center;if(window.OfflineAtt)OfflineAtt.saveSession({user:r.user,center:m.center});await renderPage(); }
   catch(e){toast(uiError(e),true);}
 }
-async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}state.user=null;state.csrf='';renderLogin();}
+async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}if(window.OfflineAtt)OfflineAtt.clearSession();state.user=null;state.csrf='';renderLogin();}
 async function navigate(page){state.page=page;state.mobileNav=false;await renderPage();}
 async function renderPage(){
   let html='';
@@ -359,7 +360,10 @@ async function deleteGrade(id){
   await api(`/api/grades/${id}`,{method:'DELETE',body:'{}'});
   toast('تم حذف الدرجة');await renderPage();
 }
-async function getGroups(){state.groups=await api('/api/groups');return state.groups;}
+async function getGroups(){
+  try{ state.groups=await api('/api/groups'); if(window.OfflineAtt)OfflineAtt.saveGroups(state.groups); return state.groups; }
+  catch(e){ if(isNetErr(e)&&window.OfflineAtt){ const g=await OfflineAtt.cachedGroups(); if(g&&g.length){state.groups=g;return g;} } throw e; }
+}
 function waCell(x){
   if(!x.guardian_phone) return '<span class="small muted">مفيش رقم</span>';
   const msg=`مرحبًا ${x.guardian_name}، بخصوص الطالب ${x.name} من سنتر ${state.center?.name||''}`;
@@ -459,8 +463,13 @@ async function attendancePage(){
   const groups=await getGroups();if(!state.attendanceGroup||!groups.some(g=>g.id===state.attendanceGroup))state.attendanceGroup=groups[0]?.id||'';
   const head=`<div class="form-grid" style="margin-bottom:16px"><div class="field"><label>المجموعة</label><select id="att-group">${groups.map(g=>`<option value="${g.id}" ${g.id===state.attendanceGroup?'selected':''}>${h(g.name)}</option>`).join('')}</select></div><div class="field"><label>تاريخ الحصة</label><input id="att-date" type="date" value="${state.attendanceDate}"><p class="small muted att-date-ar">${h(arDate(state.attendanceDate))}</p></div></div>`;
   if(!groups.length)return pageHead('الحضور والغياب','سجل حضور كل مجموعة بصورة مستقلة.')+panel('لا توجد مجموعات','أنشئ مجموعة أولًا لتسجيل الحضور.');
-  const rows=await api(`/api/attendance/${state.attendanceGroup}?session_date=${encodeURIComponent(state.attendanceDate)}`);state.attendance=rows;
-  const body=`${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
+  let rows,cachedAt='';
+  try{ rows=await api(`/api/attendance/${state.attendanceGroup}?session_date=${encodeURIComponent(state.attendanceDate)}`); if(window.OfflineAtt)OfflineAtt.saveAttendance(state.attendanceGroup,state.attendanceDate,rows); }
+  catch(e){ if(!isNetErr(e)||!window.OfflineAtt)throw e; const snap=await OfflineAtt.cachedAttendance(state.attendanceGroup,state.attendanceDate); if(!snap)throw e; rows=snap.rows; cachedAt=snap.at; }
+  if(window.OfflineAtt)rows=await OfflineAtt.applyLocal(state.attendanceGroup,state.attendanceDate,rows);
+  state.attendance=rows;
+  const syncBar=window.OfflineAtt?await OfflineAtt.barWithCount(cachedAt):'';
+  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
   return pageHead('الحضور والغياب','الحضور مستقل لكل مجموعة، ولا تُجمع حصص المواد المختلفة.')+panel('تسجيل حضور الحصة',body);
 }
 async function financePage(){
@@ -660,7 +669,17 @@ async function submitGroup(form){
 async function submitAttendance(){
   const records=$$('.attendance-row').map(row=>({student_id:row.dataset.student,status:$('.att-status',row).value,note:$('.att-note',row).value})).filter(x=>x.status);
   if(!records.length)throw new Error('اختر حالة حضور لطالب واحد على الأقل.');
-  const result=await api(`/api/attendance/${state.attendanceGroup}`,{method:'POST',body:JSON.stringify({session_date:state.attendanceDate,records})});toast('تم حفظ الحضور');await renderPage();
+  let result=null;
+  try{ result=await api(`/api/attendance/${state.attendanceGroup}`,{method:'POST',body:JSON.stringify({session_date:state.attendanceDate,records})});toast('تم حفظ الحضور');await renderPage(); }
+  catch(e){
+    if(!isNetErr(e)||!window.OfflineAtt)throw e;
+    const base={};(state.attendance||[]).forEach(r=>{base[r.student_id]=r.status||'';});
+    const grp=(state.groups||[]).find(x=>x.id===state.attendanceGroup)||{};
+    await OfflineAtt.queueAttendance({gid:state.attendanceGroup,date:state.attendanceDate,groupName:grp.name||'',records:records.map(r=>Object.assign({},r,{base_status:base[r.student_id]||''}))});
+    toast('مفيش نت — الحضور محفوظ على الجهاز وهيتزامن لوحده');
+    await renderPage();
+    return;
+  }
   if(result.absence_messages?.length){const links=result.absence_messages.map(x=>`<div class="audit-line"><span class="audit-dot"></span><div><strong>${h(x.student_name)}</strong><p>${x.url?`<a href="${h(x.url)}" target="_blank" rel="noopener">فتح واتساب برسالة الغياب الجاهزة</a>`:'<span class="small" style="color:var(--red)">مفيش إرسال في النسخة التجريبية — رقم ولي الأمر وهمي أو غير مسجل</span>'}</p></div></div>`).join('');modal('رسائل أولياء أمور الطلاب الغائبين',`<div class="notice">تم حفظ الحضور. في النسخة التجريبية مفيش رسائل بتتبعت: الأرقام وهمية، والرسالة بتظهر هنا للمعاينة بس.</div>${links}`,`<button class="btn btn-ghost" data-action="close-modal">إغلاق</button>`); }
 }
 function markAttendanceCode(){const input=$('#att-code');const code=input.value.trim().toUpperCase();if(!code)return toast('اكتب كود الطالب أولًا',true);const row=state.attendance.find(x=>x.code.toUpperCase()===code);if(!row)return toast('الكود غير موجود في هذه المجموعة',true);const el=$(`[data-student="${row.student_id}"]`);if(el){$('.att-status',el).value='present';el.scrollIntoView({behavior:'smooth',block:'center'});input.value='';toast(`تم تحديد ${row.name} حاضرًا. اضغط حفظ الحضور.`);}}
@@ -3834,5 +3853,346 @@ boot();
     setTimeout(paint, 400);
     return html;
   };
+})();
+
+
+;
+
+/* Attendance that keeps working when the centre has no internet.
+   - the app shell is cached by a service worker, so the screen opens offline
+   - the last roster the device saw is kept in IndexedDB, so the list is there
+   - marks made offline go into a queue on the device and are sent up as soon as
+     the network returns; the server stays the only place the data really lives
+   Nothing here touches money, invoices or any other screen. */
+(function () {
+  const DB_NAME = 'cs-offline';
+  const DB_VERSION = 1;
+  const SESSION_KEY = 'cs.session';
+  const SYNC_EVERY_MS = 15000;
+
+  let dbPromise = null;
+  let syncing = false;
+  let lastSyncAt = null;
+  let lastConflicts = [];
+  let lastError = '';
+  let timer = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(function (resolve, reject) {
+      let req;
+      try { req = indexedDB.open(DB_NAME, DB_VERSION); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('snap')) db.createObjectStore('snap');
+        if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'id' });
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    return dbPromise;
+  }
+
+  function idb(store, mode, fn) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        const tx = db.transaction(store, mode);
+        const os = tx.objectStore(store);
+        let out;
+        try { out = fn(os); } catch (e) { reject(e); return; }
+        tx.oncomplete = function () { resolve(out && out.result !== undefined ? out.result : out); };
+        tx.onerror = function () { reject(tx.error); };
+        tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  const snapKey = (gid, date) => 'att:' + gid + ':' + date;
+
+  function put(store, value, key) {
+    return idb(store, 'readwrite', function (os) { return key === undefined ? os.put(value) : os.put(value, key); });
+  }
+  function get(store, key) {
+    return idb(store, 'readonly', function (os) { return os.get(key); });
+  }
+  function del(store, key) {
+    return idb(store, 'readwrite', function (os) { return os.delete(key); });
+  }
+  function all(store) {
+    return idb(store, 'readonly', function (os) { return os.getAll(); });
+  }
+
+  /* ---------- the session, so the shell can open with no network ---------- */
+  function saveSession(me) {
+    try {
+      if (!me || !me.user) return;
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ user: me.user, center: me.center || null, at: new Date().toISOString() }));
+    } catch (e) { /* storage full or blocked: offline login just will not be offered */ }
+  }
+  function cachedSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      return s && s.user ? s : null;
+    } catch (e) { return null; }
+  }
+  function clearSession() {
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function restoreSession() {
+    const s = cachedSession();
+    if (!s) return false;
+    const st = appState();
+    if (!st) return false;
+    st.user = s.user;
+    st.center = s.center;
+    st.page = 'attendance';
+    return true;
+  }
+
+  /* ---------- what the device remembers from the last online visit ---------- */
+  function saveGroups(groups) {
+    if (!Array.isArray(groups) || !groups.length) return Promise.resolve();
+    return put('snap', { groups: groups, at: new Date().toISOString() }, 'groups').catch(function () {});
+  }
+  function cachedGroups() {
+    return get('snap', 'groups').then(function (row) { return row && row.groups ? row.groups : []; }).catch(function () { return []; });
+  }
+  function saveAttendance(gid, date, rows) {
+    if (!gid || !date || !Array.isArray(rows)) return Promise.resolve();
+    return put('snap', { rows: rows, at: new Date().toISOString() }, snapKey(gid, date)).catch(function () {});
+  }
+  function cachedAttendance(gid, date) {
+    return get('snap', snapKey(gid, date)).catch(function () { return null; });
+  }
+
+  /* ---------- the queue of marks made with no network ---------- */
+  function queueAttendance(item) {
+    return all('queue').then(function (items) {
+      const same = items.find(function (q) { return q.gid === item.gid && q.date === item.date; });
+      const now = new Date().toISOString();
+      if (same) {
+        const byStudent = {};
+        (same.records || []).forEach(function (r) { byStudent[r.student_id] = r; });
+        (item.records || []).forEach(function (r) {
+          const prev = byStudent[r.student_id];
+          byStudent[r.student_id] = Object.assign({}, r, { base_status: prev ? prev.base_status : (r.base_status || '') });
+        });
+        same.records = Object.keys(byStudent).map(function (k) { return byStudent[k]; });
+        same.groupName = item.groupName || same.groupName;
+        same.updatedAt = now;
+        return put('queue', same).then(function () { return same; });
+      }
+      const row = {
+        id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        gid: item.gid, date: item.date, groupName: item.groupName || '',
+        records: item.records || [], createdAt: now, updatedAt: now, tries: 0,
+      };
+      return put('queue', row).then(function () { return row; });
+    });
+  }
+  function pendingItems() { return all('queue').catch(function () { return []; }); }
+
+  /* the marks still waiting to go up, overlaid on whatever the screen shows */
+  function applyLocal(gid, date, rows) {
+    return pendingItems().then(function (items) {
+      const hit = items.find(function (q) { return q.gid === gid && q.date === date; });
+      if (!hit) return rows || [];
+      const by = {};
+      hit.records.forEach(function (r) { by[r.student_id] = r; });
+      return (rows || []).map(function (r) {
+        const local = by[r.student_id];
+        return local ? Object.assign({}, r, { status: local.status, note: local.note || r.note, local: true }) : r;
+      });
+    }).catch(function () { return rows || []; });
+  }
+
+  /* ---------- syncing ---------- */
+  function appState() {
+    try { return state; } catch (e) { return null; }
+  }
+  function say(msg, bad) {
+    try { if (window.toast) window.toast(msg, !!bad); } catch (e) {}
+  }
+  function refreshPage() {
+    try {
+      const st = appState();
+      if (st && st.page === 'attendance' && typeof renderPage === 'function') return renderPage();
+    } catch (e) {}
+    return Promise.resolve();
+  }
+
+  function sync(manual) {
+    if (syncing) return Promise.resolve({ skipped: true });
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (manual) say('لسه مفيش نت. أول ما الشبكة ترجع المزامنة بتحصل لوحدها.', true);
+      return Promise.resolve({ skipped: true });
+    }
+    return pendingItems().then(function (items) {
+      if (!items.length) {
+        if (manual) say('مفيش حاجة مستنية المزامنة');
+        return { applied: 0 };
+      }
+      syncing = true;
+      lastError = '';
+      refreshBar();
+      let applied = 0;
+      const conflicts = [];
+      let chain = Promise.resolve();
+      items.forEach(function (item) {
+        chain = chain.then(function () {
+          return window.DEMO.api('/api/attendance/' + encodeURIComponent(item.gid), {
+            method: 'POST',
+            body: JSON.stringify({ session_date: item.date, records: item.records, offline_sync: true }),
+          }).then(function (res) {
+            applied += Number((res && res.applied) || 0);
+            ((res && res.conflicts) || []).forEach(function (c) {
+              conflicts.push(Object.assign({ group: item.groupName, date: item.date }, c));
+            });
+            return del('queue', item.id);
+          }).catch(function (e) {
+            const offline = !!(e && (e.offline || e.status === 0));
+            if (offline) throw e;
+            item.tries = (item.tries || 0) + 1;
+            item.lastError = (e && e.message) || '';
+            lastError = item.lastError;
+            return put('queue', item);
+          });
+        });
+      });
+      return chain.then(function () {
+        lastSyncAt = new Date().toISOString();
+        lastConflicts = conflicts;
+        syncing = false;
+        if (applied) say('تمت مزامنة ' + applied + ' سجل حضور مع السيرفر');
+        if (conflicts.length) say(conflicts.length + ' سجل اتغيّر من جهاز تاني — راجعه تحت', true);
+        if (!applied && !conflicts.length && lastError) say('المزامنة اتعطلت: ' + lastError, true);
+        refreshBar();
+        return refreshPage();
+      }).catch(function (e) {
+        syncing = false;
+        refreshBar();
+        return { applied: applied, pending: true };
+      });
+    });
+  }
+
+  /* ---------- what the user sees ---------- */
+  function pendingCount() {
+    return pendingItems().then(function (items) {
+      return items.reduce(function (n, q) { return n + (q.records ? q.records.length : 0); }, 0);
+    }).catch(function () { return 0; });
+  }
+
+  function barHtml(cachedAt) {
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    const st = appState();
+    let mode = online ? 'online' : 'offline';
+    let text = online ? 'متصل بالسيرفر — التسجيل بيتحفظ على طول' : 'مفيش نت — التسجيل بيتحفظ على الجهاز وهيتزامن لوحده أول ما الشبكة ترجع';
+    if (syncing) { mode = 'syncing'; text = 'بيزامن السجلات اللي على الجهاز…'; }
+    const queued = (st && st.__attQueued) || 0;
+    if (!syncing && queued) {
+      mode = 'pending';
+      text = queued + ' سجل حضور على الجهاز مستني المزامنة' + (online ? '' : ' (مستني الشبكة)');
+    }
+    if (!syncing && !queued && lastConflicts.length) {
+      mode = 'conflict';
+      text = lastConflicts.length + ' سجل اتغيّر من جهاز تاني ومحتاج مراجعة: ' +
+        lastConflicts.slice(0, 3).map(function (c) { return c.name || ''; }).filter(Boolean).join('، ');
+    }
+    if (!syncing && !queued && !lastConflicts.length && lastSyncAt && online) {
+      text = 'متصل بالسيرفر — آخر مزامنة ' + timeOf(lastSyncAt);
+    }
+    if (cachedAt) text = 'نسخة محفوظة على الجهاز من ' + timeOf(cachedAt) + ' — ' + (online ? 'اتصل بالسيرفر للتحديث' : 'مفيش نت');
+    const btn = queued && !syncing
+      ? '<button type="button" class="btn btn-sm btn-secondary" data-action="sync-now">زامن الآن</button>'
+      : '';
+    return '<div class="att-sync" id="att-sync" data-state="' + mode + '" data-cached-at="' + esc(cachedAt || '') + '"><span class="dot"></span><span class="txt">' +
+      esc(text) + '</span>' + btn + '</div>';
+  }
+  function timeOf(iso) {
+    try {
+      const d = new Date(iso);
+      return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function refreshBar() {
+    return pendingCount().then(function (n) {
+      const st = appState();
+      if (st) st.__attQueued = n;
+      const el = document.getElementById('att-sync');
+      if (!el) return;
+      const holder = document.createElement('div');
+      holder.innerHTML = barHtml(el.getAttribute('data-cached-at') || '');
+      const next = holder.firstElementChild;
+      if (next) el.replaceWith(next);
+    }).catch(function () {});
+  }
+
+  /* the bar the attendance screen prints, with the pending count already in it */
+  function bar(cachedAt) {
+    const st = appState();
+    if (st) st.__attQueued = st.__attQueued || 0;
+    return barHtml(cachedAt);
+  }
+  function barWithCount(cachedAt) {
+    return pendingCount().then(function (n) {
+      const st = appState();
+      if (st) st.__attQueued = n;
+      return barHtml(cachedAt);
+    });
+  }
+
+  /* ---------- wiring ---------- */
+  function init() {
+    try {
+      if ('serviceWorker' in navigator && location.protocol === 'https:') {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      }
+    } catch (e) {}
+    window.addEventListener('online', function () { refreshBar(); sync(false); });
+    window.addEventListener('offline', function () { refreshBar(); });
+    document.addEventListener('click', function (e) {
+      const b = e.target && e.target.closest ? e.target.closest('[data-action="sync-now"]') : null;
+      if (!b) return;
+      e.preventDefault();
+      sync(true);
+    });
+    if (timer) clearInterval(timer);
+    timer = setInterval(function () {
+      if (navigator.onLine === false) return;
+      pendingItems().then(function (items) { if (items.length) sync(false); });
+    }, SYNC_EVERY_MS);
+    setTimeout(function () { sync(false); }, 1500);
+  }
+
+  window.OfflineAtt = {
+    init: init,
+    sync: sync,
+    pendingCount: pendingCount,
+    saveSession: saveSession,
+    restoreSession: restoreSession,
+    clearSession: clearSession,
+    cachedSession: cachedSession,
+    saveGroups: saveGroups,
+    cachedGroups: cachedGroups,
+    saveAttendance: saveAttendance,
+    cachedAttendance: cachedAttendance,
+    queueAttendance: queueAttendance,
+    applyLocal: applyLocal,
+    bar: bar,
+    barWithCount: barWithCount,
+    refreshBar: refreshBar,
+    lastConflicts: function () { return lastConflicts; },
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();
 
