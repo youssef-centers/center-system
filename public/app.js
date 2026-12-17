@@ -167,7 +167,7 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18b</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18c</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
   try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
@@ -3179,17 +3179,21 @@ boot();
 
 ;
 
-/* One group, opened from the groups table: who is in it, and where each student
-   stands on money. The state is read from the student's invoice, never typed by
-   hand: مدفوع، دفع جزء من المبلغ (with what is left)، لم يدفع، أو مفيش فاتورة. */
+/* One group, opened from the groups table: who is in it, where each student
+   stands on money, and the buttons that issue the invoice and take the payment
+   right there. The state is read from the invoice, never typed by hand:
+   مدفوع، دفع جزء من المبلغ (with what is left)، لم يدفع، أو مفيش فاتورة. */
 (function () {
-  const call = (p) => window.DEMO.api(p);
+  const call = (p, o) => window.DEMO.api(p, o || {});
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const t12 = window.t12 || ((v) => String(v || ''));
   const money = (n) => Number(n || 0).toLocaleString('en-US');
+  const say = (m, bad) => { try { if (window.toast) window.toast(m, !!bad); } catch (e) { /* no toast */ } };
 
   let data = null;
   let filter = 'all';
+  let dialog = null; // { kind: 'pay'|'invoice'|'bulk', row, ids }
+  let busy = false;
 
   function host() {
     let h = document.getElementById('gv-host');
@@ -3205,8 +3209,18 @@ boot();
     const h = document.getElementById('gv-host');
     if (h) h.innerHTML = '';
     data = null;
+    dialog = null;
     document.documentElement.classList.remove('gv-open');
   }
+
+  const monthLabel = () => {
+    const d = new Date();
+    return d.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long' }) + ' ' + d.getFullYear();
+  };
+  const defaultPeriod = (row) => (row && row.cycle !== 'monthly'
+    ? 'باقة ' + (row.sessions_bought || 8) + ' حصص — ' + monthLabel()
+    : 'اشتراك ' + monthLabel());
+  const todayISO = () => new Date().toISOString().slice(0, 10);
 
   function moneyLine(row) {
     const lateNote = row.late ? ' · <span class="gv-late-note">متأخر ' + row.days_late + ' يوم</span>' : '';
@@ -3219,7 +3233,7 @@ boot();
     if (row.state === 'unpaid') {
       return 'المطلوب <b>' + money(row.remaining) + ' ج.م</b>' + (row.period ? ' · ' + esc(row.period) : '') + lateNote;
     }
-    return 'مفيش فاتورة على المجموعة دي' + (row.cycle !== 'monthly' && row.remaining_sessions != null ? '' : '');
+    return 'مفيش فاتورة على المجموعة دي';
   }
 
   function sessionsLine(row) {
@@ -3230,6 +3244,13 @@ boot();
       return 'حضر ' + row.sessions_used + ' من ' + row.sessions_bought + ' حصة' + (row.remaining_sessions ? ' · باقي ' + row.remaining_sessions : '');
     }
     return 'حضر ' + row.attended_month + ' حصة الشهر ده' + (row.absent_month ? ' · غاب ' + row.absent_month : '');
+  }
+
+  function actionBtn(row) {
+    if (!data || !data.can_manage || row.state === 'paid') return '';
+    const label = row.state === 'none' ? 'فاتورة' : 'تحصيل';
+    const kind = row.state === 'none' ? 'invoice' : 'pay';
+    return '<button type="button" class="gv-act" data-gv-act="' + kind + '" data-gv-student="' + esc(row.id) + '">' + label + '</button>';
   }
 
   function studentRow(row) {
@@ -3243,7 +3264,54 @@ boot();
       '</div>' +
       '<div class="gv-line">' + moneyLine(row) + '</div>' +
       '<div class="gv-line small muted">' + sessionsLine(row) + '</div>' +
+      actionBtn(row) +
       '</li>';
+  }
+
+  function dialogHtml() {
+    if (!dialog) return '';
+    const g = data.group;
+    const method = '<select id="gv-method"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option>' +
+      '<option value="bank_transfer">تحويل بنكي</option><option value="card">بطاقة</option><option value="other">أخرى</option></select>';
+    if (dialog.kind === 'pay') {
+      const r = dialog.row;
+      return '<div class="gv-modal-back" data-gv-dialog-back><form class="gv-modal" id="gv-form">' +
+        '<h3>تحصيل من ' + esc(r.name) + '</h3>' +
+        '<p class="small muted">فاضل عليه ' + money(r.remaining) + ' ج.م' + (r.period ? ' · ' + esc(r.period) : '') + '</p>' +
+        '<label class="gv-field"><span>المبلغ المسدد (جنيه)</span><input id="gv-amount" type="number" min="1" max="' + r.remaining + '" step="1" value="' + r.remaining + '" required></label>' +
+        '<label class="gv-field"><span>طريقة الدفع</span>' + method + '</label>' +
+        '<label class="gv-field"><span>ملاحظة</span><input id="gv-note" placeholder="اختياري"></label>' +
+        '<div class="gv-modal-foot"><button type="submit" class="btn btn-primary"' + (busy ? ' disabled' : '') + '>تسجيل الدفعة</button>' +
+        '<button type="button" class="btn btn-ghost" data-gv-dialog-close>إلغاء</button></div>' +
+        '</form></div>';
+    }
+    if (dialog.kind === 'invoice') {
+      const r = dialog.row;
+      const amount = r.remaining || g.default_fee || 0;
+      return '<div class="gv-modal-back" data-gv-dialog-back><form class="gv-modal" id="gv-form">' +
+        '<h3>فاتورة لـ ' + esc(r.name) + '</h3>' +
+        '<label class="gv-field"><span>المبلغ (جنيه)</span><input id="gv-amount" type="number" min="1" step="1" value="' + amount + '" required></label>' +
+        '<label class="gv-field"><span>عن</span><input id="gv-period" value="' + esc(defaultPeriod(r)) + '" required></label>' +
+        '<label class="gv-field"><span>تاريخ الاستحقاق</span><input id="gv-due" type="date" value="' + todayISO() + '" required></label>' +
+        '<label class="gv-check"><input type="checkbox" id="gv-paynow" checked> <span>سجّل الدفع كامل الآن</span></label>' +
+        '<label class="gv-field" id="gv-method-wrap"><span>طريقة الدفع</span>' + method + '</label>' +
+        '<div class="gv-modal-foot"><button type="submit" class="btn btn-primary"' + (busy ? ' disabled' : '') + '>إصدار الفاتورة</button>' +
+        '<button type="button" class="btn btn-ghost" data-gv-dialog-close>إلغاء</button></div>' +
+        '</form></div>';
+    }
+    // bulk: everyone in the group with no invoice for this period
+    const rows = data.students.filter((r) => dialog.ids.indexOf(r.id) >= 0);
+    const total = rows.reduce((a, r) => a + (Number(r.remaining) || Number(g.default_fee) || 0), 0);
+    return '<div class="gv-modal-back" data-gv-dialog-back><form class="gv-modal" id="gv-form">' +
+      '<h3>فواتير لـ ' + rows.length + ' طالب</h3>' +
+      '<p class="small muted">الإجمالي ' + money(total) + ' ج.م — ' + esc(defaultPeriod(rows[0])) + '</p>' +
+      '<ul class="gv-bulk">' + rows.map((r) => '<li><label class="gv-check"><input type="checkbox" class="gv-bulk-pick" value="' + esc(r.id) + '" checked> <span>' + esc(r.name) + '</span></label>' +
+        '<input class="gv-bulk-amount" data-for="' + esc(r.id) + '" type="number" min="1" step="1" value="' + (Number(r.remaining) || Number(g.default_fee) || 0) + '"></li>').join('') + '</ul>' +
+      '<label class="gv-check"><input type="checkbox" id="gv-paynow"> <span>سجّل الدفع كامل الآن للكل</span></label>' +
+      '<label class="gv-field" id="gv-method-wrap"><span>طريقة الدفع</span>' + method + '</label>' +
+      '<div class="gv-modal-foot"><button type="submit" class="btn btn-primary"' + (busy ? ' disabled' : '') + '>إصدار الفواتير</button>' +
+      '<button type="button" class="btn btn-ghost" data-gv-dialog-close>إلغاء</button></div>' +
+      '</form></div>';
   }
 
   function render() {
@@ -3260,6 +3328,7 @@ boot();
       g.room ? (/^قاعة/.test(g.room) ? esc(g.room) : 'قاعة ' + esc(g.room)) : '', 'الاشتراك ' + money(g.default_fee) + ' ج.م',
       g.billing_cycle === 'monthly' ? 'تحصيل شهري' : 'باقة حصص',
     ].filter(Boolean);
+    const withoutInvoice = data.students.filter((r) => r.state === 'none');
 
     host().innerHTML =
       '<div class="gv-sheet" role="dialog" aria-modal="true" aria-label="تفاصيل المجموعة">' +
@@ -3279,12 +3348,80 @@ boot();
             (t.overdue_amount ? '<span class="gv-late-note">متأخر <b>' + money(t.overdue_amount) + ' ج.م</b></span>' : '') +
             '<span>محصّل الشهر <b>' + money(t.collected_month) + ' ج.م</b></span>' +
           '</div>' +
+          (data.can_manage && withoutInvoice.length
+            ? '<button type="button" class="gv-bulk-btn" data-gv-act="bulk">فاتورة للكل — ' + withoutInvoice.length + ' طالب من غير فاتورة</button>'
+            : '') +
           '<div class="gv-tabs">' + tabHtml + '</div>' +
           (shown.length ? '<ul class="gv-list">' + shown.map(studentRow).join('') + '</ul>'
             : '<div class="empty">مفيش طلاب في الحالة دي.</div>') +
         '</div>' +
-      '</div>';
+      '</div>' + dialogHtml();
     document.documentElement.classList.add('gv-open');
+  }
+
+  async function refresh() {
+    if (!data) return;
+    const id = data.group.id;
+    data = await call('/api/group-overview/' + encodeURIComponent(id));
+    dialog = null;
+    render();
+  }
+
+  async function submit(form) {
+    if (busy) return;
+    const amount = Number((form.querySelector('#gv-amount') || {}).value || 0);
+    const methodEl = form.querySelector('#gv-method');
+    const method = methodEl ? methodEl.value : 'cash';
+    const note = ((form.querySelector('#gv-note') || {}).value || '').trim();
+    busy = true;
+    try {
+      if (dialog.kind === 'pay') {
+        const r = dialog.row;
+        const res = await call('/api/finance/payments', { method: 'POST', body: JSON.stringify({ invoice_id: r.invoice_id, amount, method, note }) });
+        say('تم تسجيل الدفعة · إيصال ' + (res.receipt_no || ''));
+      } else if (dialog.kind === 'invoice') {
+        const r = dialog.row;
+        const period = form.querySelector('#gv-period').value.trim();
+        const due = form.querySelector('#gv-due').value || todayISO();
+        const payNow = form.querySelector('#gv-paynow').checked;
+        const inv = await call('/api/finance/invoices', { method: 'POST', body: JSON.stringify({
+          student_id: r.id, group_id: data.group.id, period_label: period, due_date: due,
+          items: [{ kind: 'subscription', label: period, amount }],
+        }) });
+        if (payNow) {
+          await call('/api/finance/payments', { method: 'POST', body: JSON.stringify({ invoice_id: inv.id, amount, method, note }) });
+          say('فاتورة ' + inv.number + ' ودفعة ' + money(amount) + ' ج.م');
+        } else {
+          say('فاتورة ' + inv.number + ' اتصدرت');
+        }
+      } else if (dialog.kind === 'bulk') {
+        const picks = [...form.querySelectorAll('.gv-bulk-pick')].filter((c) => c.checked).map((c) => c.value);
+        const payNow = form.querySelector('#gv-paynow').checked;
+        let made = 0;
+        for (const sid of picks) {
+          const amtEl = form.querySelector('.gv-bulk-amount[data-for="' + sid + '"]');
+          const amt = Number((amtEl || {}).value || 0);
+          if (!(amt > 0)) continue;
+          const row = data.students.find((x) => x.id === sid) || {};
+          const period = defaultPeriod(row);
+          const inv = await call('/api/finance/invoices', { method: 'POST', body: JSON.stringify({
+            student_id: sid, group_id: data.group.id, period_label: period, due_date: todayISO(),
+            items: [{ kind: 'subscription', label: period, amount: amt }],
+          }) });
+          made += 1;
+          if (payNow) {
+            await call('/api/finance/payments', { method: 'POST', body: JSON.stringify({ invoice_id: inv.id, amount: amt, method }) });
+          }
+        }
+        say('اتعملت ' + made + ' فاتورة' + (payNow ? ' واتسجل دفعها' : ''));
+      }
+      await refresh();
+    } catch (e) {
+      say(e.message || 'تعذر تنفيذ العملية', true);
+      busy = false;
+      return;
+    }
+    busy = false;
   }
 
   async function open(id) {
@@ -3292,6 +3429,7 @@ boot();
     try {
       data = await call('/api/group-overview/' + encodeURIComponent(id));
       filter = 'all';
+      dialog = null;
       render();
     } catch (e) {
       host().innerHTML = '<div class="gv-sheet"><div class="gv-head"><button type="button" class="gv-close" data-gv-close aria-label="إغلاق">✕</button>' +
@@ -3306,11 +3444,39 @@ boot();
     if (openBtn) { e.preventDefault(); open(openBtn.dataset.groupView); return; }
     const tab = el.closest('[data-gv-filter]');
     if (tab) { filter = tab.dataset.gvFilter; render(); return; }
+    const act = el.closest('[data-gv-act]');
+    if (act) {
+      e.preventDefault();
+      if (act.dataset.gvAct === 'bulk') {
+        dialog = { kind: 'bulk', ids: data.students.filter((r) => r.state === 'none').map((r) => r.id) };
+        render();
+      } else {
+        const row = data.students.find((r) => r.id === act.dataset.gvStudent);
+        if (row) { dialog = { kind: act.dataset.gvAct, row }; render(); }
+      }
+      return;
+    }
+    if (el.closest('[data-gv-dialog-close]') || el.classList.contains('gv-modal-back')) { dialog = null; render(); return; }
     if (el.closest('[data-gv-close]')) { e.preventDefault(); close(); return; }
     if (el.classList && el.classList.contains('gv-sheet')) close();
   }, true);
 
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  document.addEventListener('submit', function (e) {
+    if (e.target && e.target.id === 'gv-form') { e.preventDefault(); submit(e.target); }
+  }, true);
+
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'gv-paynow') {
+      const wrap = document.getElementById('gv-method-wrap');
+      if (wrap) wrap.style.display = e.target.checked ? '' : 'none';
+    }
+  }, true);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (dialog) { dialog = null; render(); return; }
+    close();
+  });
 
   /* the button sits first in the actions column of every group row */
   const _groupsPage = groupsPage;

@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'ui-2026-12-18b';
+const BUILD = 'ui-2026-12-18c';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -799,6 +799,7 @@ async function handleApi(req, res, url) {
         id: st.id || en.student_id, code: st.code || '', name: st.name || '',
         guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
         state, label, period, amount, paid_amount: paidAmount, remaining: remainingAmount,
+        invoice_id: current ? current.id : '',
         invoice_amount: current ? money(current.amount) : 0,
         due_date: current ? String(current.due_date || '').slice(0, 10) : '',
         days_late: daysLate, days_left: daysLeft, late: daysLate != null,
@@ -820,6 +821,7 @@ async function handleApi(req, res, url) {
       && (doc.invoices || []).some((i) => i.id === pay.invoice_id && i.group_name === g.name));
     return sendJson(res, 200, {
       date: today,
+      can_manage: user.role === 'owner' || user.role === 'secretary',
       group: {
         id: g.id, name: g.name || '', subject: g.subject || '', grade: g.grade || '',
         teacher_name: teacher.name || '', weekdays: g.weekdays || [], days_label: g.days_label || g.weekday || '',
