@@ -1155,7 +1155,7 @@ function createEngine(DB, sessionId, hooks) {
         const s = studentById(r.student_id) || {};
         const en = DB.enrollments.find((e) => e.student_id === r.student_id && e.group_id === gid) || {};
         return { student_id: r.student_id, code: s.code, name: s.name, enrollment_id: en.enrollment_id,
-          status: r.status, note: r.note || '' };
+          status: r.status, note: r.note || '', base_status: r.base_status || '' };
       });
       const existing = (DB.sessions[gid] && DB.sessions[gid][date]) || attendanceRowsFor(gid, date);
       const offlineSync = body.offline_sync === true;
