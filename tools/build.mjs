@@ -348,6 +348,9 @@ work = work.replace('</body>', '<script>\n' + TODAY_BOARD + '\n</script>\n</body
 const STATEMENT_BUTTON = fs.readFileSync('/downloads/center-system/tools/statement-button.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + STATEMENT_BUTTON + '\n</script>\n</body>');
 
+const MOBILE_NAV = fs.readFileSync('/downloads/center-system/tools/mobile-nav.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + MOBILE_NAV + '\n</script>\n</body>');
+
 const THEME_PANEL = fs.readFileSync('/downloads/center-system/tools/theme-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + THEME_PANEL + '\n</script>\n</body>');
 
