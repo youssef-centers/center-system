@@ -532,7 +532,7 @@ html{overflow-x:clip}
   .sidebar{display:none;flex-direction:column;padding:14px 12px 0}
   .sidebar.open{display:flex;animation:drawerIn .26s cubic-bezier(.2,.75,.25,1) both}
   .sidebar.closing{display:flex;animation:drawerOut .2s ease both}
-  .sidebar .nav-list{flex:1 1 auto;overflow:auto;min-height:0}
+  .sidebar .nav-list{flex:1 1 auto;overflow:auto;min-height:0;align-content:start}
   .sidebar .nav-btn{padding:12px 13px}
   .sidebar .divider{margin:10px 0}
   .sidebar > .small.muted{position:sticky;bottom:0;background:inherit;padding:10px 12px 14px;margin:0 -12px}
