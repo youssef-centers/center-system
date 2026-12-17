@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-17p';
+const BUILD_ID = 'ui-2026-12-17q';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
@@ -385,7 +385,7 @@ cssOut = cssOut.replace(/@font-face\{[^}]*\}/g, (block) => {
   fs.writeFileSync('/downloads/center-system/public/fonts/' + name, Buffer.from(m[1], 'base64'));
   return block.replace(m[0], `url(/fonts/${name})`);
 });
-const jsOut = jsParts.join('\n;\n');
+const jsOut = jsParts.join('\n;\n').replace(/__BUILD__/g, BUILD_ID);
 fs.writeFileSync('/downloads/center-system/public/app.css', cssOut);
 fs.writeFileSync('/downloads/center-system/public/app.js', jsOut);
 // the one script the report card loads, so its copy button works under a CSP
