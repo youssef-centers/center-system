@@ -43,16 +43,16 @@ const WINDOW_START = addDays(TODAY, -63); // nine weeks of history
 
 /* ---------- the ten teachers ---------- */
 const TEACHERS = [
-  { name: 'أحمد فتحي', subject: 'انجليزي', username: 'demo_ahmed' },
-  { name: 'محمد عبد الرحمن', subject: 'انجليزي', username: 'demo_mohamed' },
-  { name: 'طارق حسين', subject: 'رياضيات', username: 'demo_tarek' },
-  { name: 'محمود الشاذلي', subject: 'رياضيات', username: 'demo_mahmoud' },
-  { name: 'شريف عبد الله', subject: 'علوم', username: 'demo_sherif' },
-  { name: 'حسام الدين عمر', subject: 'عربي', username: 'demo_hossam' },
-  { name: 'أشرف رمضان', subject: 'عربي', username: 'demo_ashraf' },
-  { name: 'كريم يوسف', subject: 'فرنساوي', username: 'demo_karim' },
-  { name: 'محمد الجندي', subject: 'دراسات', username: 'demo_gendy' },
-  { name: 'مصطفى كامل', subject: 'كيمياء', username: 'demo_mostafa' },
+  { name: 'أحمد فتحي', subject: 'انجليزي', username: 'ahmed' },
+  { name: 'محمد عبد الرحمن', subject: 'انجليزي', username: 'mohamed' },
+  { name: 'طارق حسين', subject: 'رياضيات', username: 'tarek' },
+  { name: 'محمود الشاذلي', subject: 'رياضيات', username: 'mahmoud' },
+  { name: 'شريف عبد الله', subject: 'علوم', username: 'sherif' },
+  { name: 'حسام الدين عمر', subject: 'عربي', username: 'hossam' },
+  { name: 'أشرف رمضان', subject: 'عربي', username: 'ashraf' },
+  { name: 'كريم يوسف', subject: 'فرنساوي', username: 'karim' },
+  { name: 'محمد الجندي', subject: 'دراسات', username: 'gendy' },
+  { name: 'مصطفى كامل', subject: 'كيمياء', username: 'mostafa' },
 ];
 
 /* ---------- the forty groups: [teacher, subject, grade, days, from, to, room, monthly, session, capacity] ---------- */
