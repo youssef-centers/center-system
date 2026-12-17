@@ -348,6 +348,9 @@ work = work.replace('</body>', '<script>\n' + TODAY_BOARD + '\n</script>\n</body
 const STATEMENT_BUTTON = fs.readFileSync('/downloads/center-system/tools/statement-button.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + STATEMENT_BUTTON + '\n</script>\n</body>');
 
+const THEME_PANEL = fs.readFileSync('/downloads/center-system/tools/theme-panel.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + THEME_PANEL + '\n</script>\n</body>');
+
 const COMPARE_PANEL = fs.readFileSync('/downloads/center-system/tools/compare-panel.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + COMPARE_PANEL + '\n</script>\n</body>');
 
@@ -364,7 +367,8 @@ must(cssParts.length >= 1, 'style block');
 must(jsParts.length >= 3, 'script blocks');
 
 const EXTRA_CSS = fs.readFileSync('/downloads/center-system/tools/extra.css', 'utf8');
-let cssOut = cssParts.join('\n') + '\n' + EXTRA_CSS;
+const THEME_CSS = fs.readFileSync('/downloads/center-system/tools/theme-carbon.css', 'utf8');
+let cssOut = cssParts.join('\n') + '\n' + EXTRA_CSS + '\n' + THEME_CSS;
 // the Arabic webfonts are base64 inside the CSS: pull them into stable files so
 // they are downloaded once and cached forever instead of with every build
 fs.mkdirSync('/downloads/center-system/public/fonts', { recursive: true });
