@@ -605,10 +605,13 @@ html{overflow-x:clip}
   .data-table .actions{flex-direction:column;align-items:flex-end;gap:2px}
   .data-table .actions .link-btn{white-space:nowrap;padding:3px 0}
   .data-table td:last-child .link-btn{display:inline-block;white-space:nowrap;padding:3px 0}
-  /* the groups table: on a phone keep group, teacher, days+time and the actions */
+  /* the groups table keeps four columns on a phone and gets its own sideways scroll,
+     so nothing wraps into a tower and the action buttons stay whole */
   .tbl-groups .data-table th:nth-child(5),.tbl-groups .data-table td:nth-child(5){display:none}
+  .tbl-groups{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tbl-groups .data-table{min-width:520px}
   .tbl-groups .data-table td:nth-child(2){font-size:11.5px}
-  .tbl-groups .data-table td:nth-child(3){white-space:normal}
+  .tbl-groups .data-table td:nth-child(3){white-space:nowrap}
 }
 
 /* ============================================================
