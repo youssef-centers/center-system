@@ -21,6 +21,19 @@ for (const s of d.students || []) {
   if (/^DEMO-/.test(String(s.code || ''))) { n += 1; s.code = 'S' + String(n).padStart(5, '0'); }
 }
 
+// 2b. the same two labels can sit anywhere in the data (a group's teacher label,
+// a session's title): strip them wherever they are
+const clean = (v) => {
+  if (typeof v === 'string') return v.replace(/^\[تجريبي\]\s*/, '').replace(/\s*\(تجريبي\)/g, '').replace(/\s*\[تجريبي\]/g, '')
+    .replace(/DEMO-(\d+)/g, (m, d) => 'S' + String(d).padStart(5, '0'));
+  if (Array.isArray(v)) return v.map(clean);
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = clean(v[k]); return o; }
+  return v;
+};
+const cleaned = clean(d);
+for (const k of Object.keys(d)) delete d[k];
+Object.assign(d, cleaned);
+
 // 3. expenses for the month, so المصروفات is not empty
 d.expenses = d.expenses || [];
 const haveExpenses = d.expenses.length > 0;
