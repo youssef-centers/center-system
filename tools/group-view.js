@@ -236,7 +236,7 @@
       }
       await refresh();
     } catch (e) {
-      say(e.message || 'تعذر تنفيذ العملية', true);
+      say(uiError(e, 'تعذر تنفيذ العملية'), true);
       busy = false;
       return;
     }
@@ -252,7 +252,7 @@
       render();
     } catch (e) {
       host().innerHTML = '<div class="gv-sheet"><div class="gv-head"><button type="button" class="gv-close" data-gv-close aria-label="إغلاق">✕</button>' +
-        '<div class="gv-title"><h2>تعذر فتح المجموعة</h2><div class="small muted">' + esc(e.message || '') + '</div></div></div></div>';
+        '<div class="gv-title"><h2>تعذر فتح المجموعة</h2><div class="small muted">' + esc(uiError(e)) + '</div></div></div></div>';
     }
   }
 

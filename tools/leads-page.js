@@ -114,7 +114,7 @@
       const r = await call('/api/leads', { method: 'POST', body: JSON.stringify(payload) });
       toastMsg('اتضاف ' + r.lead.name + ' للمتابعة.');
       await refresh();
-    } catch (err) { toastMsg(err.message, true); }
+    } catch (err) { toastMsg(uiError(err), true); }
   });
 
   document.addEventListener('click', async function (e) {
@@ -139,7 +139,7 @@
         const r = await call('/api/leads/' + encodeURIComponent(conv.dataset.leadConvert) + '/convert', { method: 'POST', body: '{}' });
         toastMsg('اتعمل ملف طالب لـ ' + r.student.name + ' بكود ' + r.student.code + '. كمّل بياناته من ملف الطالب.');
         await refresh();
-      } catch (err) { conv.disabled = false; toastMsg(err.message, true); }
+      } catch (err) { conv.disabled = false; toastMsg(uiError(err), true); }
       return;
     }
     const del = e.target.closest('[data-lead-delete]');
@@ -149,7 +149,7 @@
       try {
         await call('/api/leads/' + encodeURIComponent(del.dataset.leadDelete), { method: 'DELETE' });
         await refresh();
-      } catch (err) { toastMsg(err.message, true); }
+      } catch (err) { toastMsg(uiError(err), true); }
     }
   });
 
@@ -159,7 +159,7 @@
       try {
         await call('/api/leads/' + encodeURIComponent(sel.dataset.leadStatus), { method: 'POST', body: JSON.stringify({ status: sel.value, touched: true }) });
         await refresh();
-      } catch (err) { toastMsg(err.message, true); }
+      } catch (err) { toastMsg(uiError(err), true); }
       return;
     }
     const next = e.target.closest('[data-lead-next]');
@@ -167,7 +167,7 @@
       try {
         await call('/api/leads/' + encodeURIComponent(next.dataset.leadNext), { method: 'POST', body: JSON.stringify({ next_follow_up: next.value }) });
         await refresh();
-      } catch (err) { toastMsg(err.message, true); }
+      } catch (err) { toastMsg(uiError(err), true); }
     }
   });
 
@@ -178,7 +178,7 @@
     try {
       shell(await leadsPage());
     } catch (err) {
-      shell('<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">' + esc(err.message) + '</p></div>');
+      shell('<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">' + esc(uiError(err)) + '</p></div>');
     }
     ensureNav();
   };

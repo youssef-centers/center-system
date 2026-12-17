@@ -51,7 +51,7 @@
       await call('/api/makeups', { method: 'POST', body: JSON.stringify(body) });
       toast('تم حجز الحصة');
       await renderPage();
-    } catch (err) { toast(err.message || 'مش عارف أحجز الحصة', true); }
+    } catch (err) { toast(uiError(err, 'مش عارف أحجز الحصة'), true); }
   });
 
   document.addEventListener('click', async function (e) {
@@ -74,7 +74,7 @@
         await call('/api/makeups/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ status }) });
         toast(status === 'done' ? 'تم تسجيل الحصة' : 'اتلغى الحجز');
         await renderPage();
-      } catch (err) { toast(err.message || 'مش عارف أعدّل الحجز', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف أعدّل الحجز'), true); }
     }
   });
 

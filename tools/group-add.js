@@ -108,7 +108,7 @@
           '<button type="button" class="btn btn-primary btn-sm" data-create-student="' + esc(text) + '">أضيفه كطالب جديد باسم «' + esc(text) + '»</button></div>';
       } else if (box) box.innerHTML = '';
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }
 
@@ -131,7 +131,7 @@
       if (note) note.textContent = notes.slice(0, 3).join(' · ');
       if (notes.length) toast(notes[0], !!(r.skipped || []).length);
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }
 
@@ -149,7 +149,7 @@
       render();
       toast('اتضاف ' + r.student.name + ' بكود ' + r.student.code + '. تقدر تكمّل بيانات ولي الأمر من ملف الطالب.');
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }
 
@@ -165,7 +165,7 @@
       s.results = null;
       render();
       toast('تم التراجع.');
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   }
 
   async function bulk(text) {
@@ -260,7 +260,7 @@
         });
       });
       await bulk(items.join('\n'));
-    } catch (err) { toast(err.message || 'تعذر قراءة الملف', true); }
+    } catch (err) { toast(uiError(err, 'تعذر قراءة الملف'), true); }
   });
 
   /* the button sits next to تعديل on every group row */

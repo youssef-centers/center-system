@@ -15,7 +15,7 @@
       window.open(url, '_blank', 'noopener');
       if (typeof toast === 'function') toast('كشف الحساب اتفتح في تاب جديد. تقدر تطبعه أو تحفظه PDF.');
     } catch (err) {
-      if (typeof toast === 'function') toast(err.message, true);
+      if (typeof toast === 'function') toast(uiError(err), true);
     } finally {
       btn.disabled = false;
     }

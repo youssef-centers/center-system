@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-18c';
+const BUILD_ID = 'ui-2026-12-18d';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
@@ -145,18 +145,33 @@ window.brandInitials = function () {
 /* Server-backed API: same calls the app always made, now over HTTP. */
 window.DEMO = (function () {
   let settings = {};
+  const NET_DOWN = 'مفيش اتصال بالنت. اللي عملته مش محفوظ، جرّب تاني لما الشبكة ترجع.';
   async function api(path, opts) {
     opts = opts || {};
-    const res = await fetch(path, {
-      method: opts.method || 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      body: opts.body,
-      credentials: 'same-origin',
-    });
+    let res;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const off = new Error(NET_DOWN); off.status = 0; off.offline = true; throw off;
+      }
+      res = await fetch(path, {
+        method: opts.method || 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: opts.body,
+        credentials: 'same-origin',
+      });
+    } catch (e) {
+      if (e && e.offline) throw e;
+      const err = new Error(NET_DOWN);
+      err.status = 0; err.offline = true;
+      throw err;
+    }
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
-      const err = new Error((data && data.error) || 'تعذر تنفيذ الطلب. جرّب تاني.');
+      const fallback = res.status >= 500
+        ? 'السيرفر مش رادّ دلوقتي. جرّب تاني بعد لحظات.'
+        : 'تعذر تنفيذ الطلب. جرّب تاني.';
+      const err = new Error((data && data.error) || fallback);
       err.status = res.status;
       throw err;
     }

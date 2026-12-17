@@ -61,7 +61,7 @@
         await call('/api/exams', { method: 'POST', body: JSON.stringify({ group_id: f.group_id.value, title: f.title.value, month: f.month.value, questions }) });
         toast('تم حفظ الامتحان');
         await renderPage();
-      } catch (err) { toast(err.message || 'مش عارف أحفظ الامتحان', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف أحفظ الامتحان'), true); }
       return;
     }
     if (e.target.id === 'exam-grade-form') {
@@ -72,7 +72,7 @@
         const r = await call('/api/exams/' + encodeURIComponent(f.exam_id.value) + '/submit', { method: 'POST', body: JSON.stringify({ student_id: f.student_id.value, answers }) });
         toast('الدرجة ' + r.correct + ' من ' + r.max + ' (' + r.percentage + '%) — اتسجلت في سجل الدرجات');
         f.answers.value = '';
-      } catch (err) { toast(err.message || 'مش عارف أصحح', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف أصحح'), true); }
     }
   });
 

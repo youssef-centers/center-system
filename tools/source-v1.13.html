@@ -2156,6 +2156,16 @@ function toast(message, error=false) {
   el.textContent=message; el.className=`toast show${error?' error':''}`;
   clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.className='toast',3400);
 }
+/* Every error the user can see passes through here, so a browser or JavaScript
+   error never reaches the screen in English. */
+const NET_DOWN_MSG='مفيش اتصال بالنت. اللي عملته مش محفوظ، جرّب تاني لما الشبكة ترجع.';
+function uiError(e, fallback){
+  const raw=String((e&&(e.message||e.error))||'').trim();
+  if(!raw)return fallback || 'تعذر تنفيذ الطلب. جرّب تاني.';
+  if(/failed to fetch|networkerror|network error|load failed|fetch failed|err_internet|err_network|internet_disconnected|offline/i.test(raw))return NET_DOWN_MSG;
+  if(/unexpected token|is not a function|is not defined|cannot read|reading '|undefined is not|null is not|script error|out of memory/i.test(raw))return 'حصل خطأ غير متوقع في الشاشة. حدّث الصفحة وجرّب تاني.';
+  return raw;
+}
 function pageHead(title, sub='', actions='') { return `<div class="page-head"><div><h1>${h(title)}</h1><p>${h(sub)}</p></div><div class="head-actions">${actions}</div></div>`; }
 function panel(title, body, actions='') { return `<section class="panel"><div class="panel-head"><h2>${title}</h2>${actions}</div>${body}</section>`; }
 function foldPanel(title, body, open) { return `<details class="panel collapsible"${open?' open':''}><summary>${title}</summary><div class="fold-body">${body}</div></details>`; }
@@ -2189,7 +2199,7 @@ function renderLogin(){
 async function login(form){
   const fd=new FormData(form);
   try { const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),center_code:fd.get('center_code')||null})});state.user=r.user;state.csrf=r.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';else state.page='dashboard';const m=await api('/api/auth/me');state.center=m.center;await renderPage(); }
-  catch(e){toast(e.message,true);}
+  catch(e){toast(uiError(e),true);}
 }
 async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}state.user=null;state.csrf='';renderLogin();}
 async function navigate(page){state.page=page;state.mobileNav=false;await renderPage();}
@@ -2217,7 +2227,7 @@ async function renderPage(){
       case 'wallet': html=await walletPage(); break;
       default: state.page='dashboard'; html=await dashboardPage();
     }
-  }catch(e){if(!state.user){renderLogin();return;}html=`<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">${h(e.message)}</p><button class="btn btn-secondary" data-action="refresh">إعادة المحاولة</button></div>`;}
+  }catch(e){if(!state.user){renderLogin();return;}html=`<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">${h(uiError(e))}</p><button class="btn btn-secondary" data-action="refresh">إعادة المحاولة</button></div>`;}
   shell(html);
   if(state.page==='students') drawEnrollmentPricing();
   if(state.page==='users') toggleUserSubject();
@@ -3078,7 +3088,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       try {
         await submitWalletWithdrawal(e.target);
       } catch (err) {
-        toast(err.message, true);
+        toast(uiError(err),true);
       }
     });
     app.addEventListener('click', async (e) => {
@@ -3094,7 +3104,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
         if (act === 'wallet-save-teacher-rate') return await saveWalletTeacherRate();
         if (act === 'wallet-save-group-rates') return await saveWalletGroupRates();
       } catch (err) {
-        toast(err.message, true);
+        toast(uiError(err),true);
       }
     });
   }
@@ -3130,7 +3140,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       if(action==='save-template'){const id=e.target.dataset.id;const body=$('#template-form textarea').value;await api(`/api/messages/templates/${id}`,{method:'PUT',body:JSON.stringify({body})});closeModal();toast('تم تحديث قالب الرسالة');return await renderPage();}
       if(action==='print-receipt'){toast("في النسخة التجريبية الطباعة متوقفة، الإيصال ظاهر على الشاشة.",true);return;}
       if(action==='print-qr'){toast("في النسخة التجريبية الطباعة متوقفة، كود الطالب ظاهر على الشاشة.",true);return;}
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
   $('#app').addEventListener('submit',async e=>{
     const f=e.target;try{
@@ -3143,7 +3153,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       if(f.id==='change-password-form'){e.preventDefault();const d=serializeForm(f);await api('/api/auth/change-password',{method:'POST',body:JSON.stringify(d)});toast('تم تغيير كلمة المرور بنجاح');f.reset();return;}
       if(f.id==='closing-form'){e.preventDefault();return await submitClosing(f);}
       if(f.id==='grade-form'){e.preventDefault();return await submitGrades(f);}
-    }catch(err){e.preventDefault();toast(err.message,true);}
+    }catch(err){e.preventDefault();toast(uiError(err),true);}
   });
   $('#app').addEventListener('change',async e=>{
     if(e.target.matches('.student-group-check'))drawEnrollmentPricing();
@@ -3197,7 +3207,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       const viewTake=e.target.closest('[data-view-stocktake]');if(viewTake)return stocktakeDetailsModal(viewTake.dataset.viewStocktake);
       const st=e.target.closest('[data-approve-stocktake]');if(st)return await approveStocktake(st.dataset.approveStocktake);
       const ga=e.target.closest('[data-archive-group]');if(ga){if(!demoConfirm('أرشفة المجموعة؟ سيتم الاحتفاظ بالحضور والفواتير التاريخية ولن تقبل تسجيلًا جديدًا.'))return;await api(`/api/groups/${ga.dataset.archiveGroup}/status?active=false`,{method:'PATCH',body:'{}'});toast('تمت أرشفة المجموعة');return await renderPage();}
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
 }
 /* ===== v1.4: branding (owner settings), install icons, invoices, printing ===== */
@@ -3265,7 +3275,7 @@ function handleLogoFile(file){
     img.onload=()=>{const S=512;const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,S,S);
       const r=Math.min(S/img.width,S/img.height);const w=img.width*r,hh=img.height*r;x.drawImage(img,(S-w)/2,(S-hh)/2,w,hh);
       let data=c.toDataURL('image/png');if(data.length>700000)data=c.toDataURL('image/jpeg',.88);
-      try{saveSettingsAndRefresh({logo:data},'تم تغيير اللوجو');}catch(e){toast(e.message,true);}};
+      try{saveSettingsAndRefresh({logo:data},'تم تغيير اللوجو');}catch(e){toast(uiError(e),true);}};
     img.src=fr.result;};
   fr.readAsDataURL(file);
 }
@@ -3376,7 +3386,7 @@ function printDoc(id){
       const sw=e.target.closest('[data-color]');if(sw)return await saveSettingsAndRefresh({color:sw.dataset.color},'تم تغيير اللون');
       const issue=e.target.closest('[data-issue-invoice]');if(issue)return await invoiceForm(issue.dataset.issueInvoice||'');
       const vi=e.target.closest('[data-view-invoice]');if(vi)return await invoiceModal(vi.dataset.viewInvoice);
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
   root.addEventListener('change',async e=>{
     try{
@@ -3386,7 +3396,7 @@ function printDoc(id){
       if(e.target.id==='inv-group'){const first=$('#invoice-form .inv-row');const fee=e.target.selectedOptions[0]?.dataset.fee;if(fee&&first&&first.querySelector('.inv-kind').value==='subscription'){first.querySelector('.inv-amt').value=fee;}invTotal();}
       if(e.target.matches('#invoice-form .inv-kind')){const lab=e.target.closest('.inv-row').querySelector('.inv-label');const d={subscription:'اشتراك شهري',discount:'خصم',other:''};if(!lab.value||Object.values(d).includes(lab.value))lab.value=d[e.target.value];invTotal();}
       if(e.target.id==='inv-carry')invTotal();
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
   root.addEventListener('input',e=>{if(e.target.matches('#invoice-form .inv-amt'))invTotal();});
   root.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='center-name-input'){e.preventDefault();$('[data-action=save-center-name]').click();}});

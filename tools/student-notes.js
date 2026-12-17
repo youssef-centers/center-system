@@ -42,7 +42,7 @@
         body: JSON.stringify({ kind: f.kind.value, text: f.text.value, outcome: f.outcome.value, next_follow_up: f.next_follow_up.value }) });
       toast('اتحفظت');
       await renderPage();
-    } catch (err) { toast(err.message || 'مش عارف أحفظ', true); }
+    } catch (err) { toast(uiError(err, 'مش عارف أحفظ'), true); }
   });
 
   document.addEventListener('click', async function (e) {
@@ -52,7 +52,7 @@
       await call('/api/students/' + encodeURIComponent(state.studentId) + '/notes?id=' + encodeURIComponent(del.getAttribute('data-del-note')), { method: 'DELETE' });
       toast('اتمسحت');
       await renderPage();
-    } catch (err) { toast(err.message || 'مش عارف أمسح', true); }
+    } catch (err) { toast(uiError(err, 'مش عارف أمسح'), true); }
   });
 
   const _profile = studentProfilePage;

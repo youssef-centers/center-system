@@ -14,18 +14,33 @@ window.brandInitials = function () {
 /* Server-backed API: same calls the app always made, now over HTTP. */
 window.DEMO = (function () {
   let settings = {};
+  const NET_DOWN = 'مفيش اتصال بالنت. اللي عملته مش محفوظ، جرّب تاني لما الشبكة ترجع.';
   async function api(path, opts) {
     opts = opts || {};
-    const res = await fetch(path, {
-      method: opts.method || 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      body: opts.body,
-      credentials: 'same-origin',
-    });
+    let res;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        const off = new Error(NET_DOWN); off.status = 0; off.offline = true; throw off;
+      }
+      res = await fetch(path, {
+        method: opts.method || 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: opts.body,
+        credentials: 'same-origin',
+      });
+    } catch (e) {
+      if (e && e.offline) throw e;
+      const err = new Error(NET_DOWN);
+      err.status = 0; err.offline = true;
+      throw err;
+    }
     let data = null;
     try { data = await res.json(); } catch (e) { data = null; }
     if (!res.ok) {
-      const err = new Error((data && data.error) || 'تعذر تنفيذ الطلب. جرّب تاني.');
+      const fallback = res.status >= 500
+        ? 'السيرفر مش رادّ دلوقتي. جرّب تاني بعد لحظات.'
+        : 'تعذر تنفيذ الطلب. جرّب تاني.';
+      const err = new Error((data && data.error) || fallback);
       err.status = res.status;
       throw err;
     }
@@ -146,6 +161,16 @@ function toast(message, error=false) {
   el.textContent=message; el.className=`toast show${error?' error':''}`;
   clearTimeout(state.toastTimer); state.toastTimer=setTimeout(()=>el.className='toast',3400);
 }
+/* Every error the user can see passes through here, so a browser or JavaScript
+   error never reaches the screen in English. */
+const NET_DOWN_MSG='مفيش اتصال بالنت. اللي عملته مش محفوظ، جرّب تاني لما الشبكة ترجع.';
+function uiError(e, fallback){
+  const raw=String((e&&(e.message||e.error))||'').trim();
+  if(!raw)return fallback || 'تعذر تنفيذ الطلب. جرّب تاني.';
+  if(/failed to fetch|networkerror|network error|load failed|fetch failed|err_internet|err_network|internet_disconnected|offline/i.test(raw))return NET_DOWN_MSG;
+  if(/unexpected token|is not a function|is not defined|cannot read|reading '|undefined is not|null is not|script error|out of memory/i.test(raw))return 'حصل خطأ غير متوقع في الشاشة. حدّث الصفحة وجرّب تاني.';
+  return raw;
+}
 function pageHead(title, sub='', actions='') { return `<div class="page-head"><div><h1>${h(title)}</h1><p>${h(sub)}</p></div><div class="head-actions">${actions}</div></div>`; }
 function panel(title, body, actions='') { return `<section class="panel"><div class="panel-head"><h2>${title}</h2>${actions}</div>${body}</section>`; }
 function foldPanel(title, body, open) { return `<details class="panel collapsible"${open?' open':''}><summary>${title}</summary><div class="fold-body">${body}</div></details>`; }
@@ -167,7 +192,7 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18c</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18d</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
   try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
@@ -179,7 +204,7 @@ function renderLogin(){
 async function login(form){
   const fd=new FormData(form);
   try { const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),center_code:fd.get('center_code')||null})});state.user=r.user;state.csrf=r.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';else state.page='dashboard';const m=await api('/api/auth/me');state.center=m.center;await renderPage(); }
-  catch(e){toast(e.message,true);}
+  catch(e){toast(uiError(e),true);}
 }
 async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}state.user=null;state.csrf='';renderLogin();}
 async function navigate(page){state.page=page;state.mobileNav=false;await renderPage();}
@@ -207,7 +232,7 @@ async function renderPage(){
       case 'wallet': html=await walletPage(); break;
       default: state.page='dashboard'; html=await dashboardPage();
     }
-  }catch(e){if(!state.user){renderLogin();return;}html=`<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">${h(e.message)}</p><button class="btn btn-secondary" data-action="refresh">إعادة المحاولة</button></div>`;}
+  }catch(e){if(!state.user){renderLogin();return;}html=`<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">${h(uiError(e))}</p><button class="btn btn-secondary" data-action="refresh">إعادة المحاولة</button></div>`;}
   shell(html);
   if(state.page==='students') drawEnrollmentPricing();
   if(state.page==='users') toggleUserSubject();
@@ -1068,7 +1093,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       try {
         await submitWalletWithdrawal(e.target);
       } catch (err) {
-        toast(err.message, true);
+        toast(uiError(err),true);
       }
     });
     app.addEventListener('click', async (e) => {
@@ -1084,7 +1109,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
         if (act === 'wallet-save-teacher-rate') return await saveWalletTeacherRate();
         if (act === 'wallet-save-group-rates') return await saveWalletGroupRates();
       } catch (err) {
-        toast(err.message, true);
+        toast(uiError(err),true);
       }
     });
   }
@@ -1120,7 +1145,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       if(action==='save-template'){const id=e.target.dataset.id;const body=$('#template-form textarea').value;await api(`/api/messages/templates/${id}`,{method:'PUT',body:JSON.stringify({body})});closeModal();toast('تم تحديث قالب الرسالة');return await renderPage();}
       if(action==='print-receipt'){toast("في النسخة التجريبية الطباعة متوقفة، الإيصال ظاهر على الشاشة.",true);return;}
       if(action==='print-qr'){toast("في النسخة التجريبية الطباعة متوقفة، كود الطالب ظاهر على الشاشة.",true);return;}
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
   $('#app').addEventListener('submit',async e=>{
     const f=e.target;try{
@@ -1133,7 +1158,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       if(f.id==='change-password-form'){e.preventDefault();const d=serializeForm(f);await api('/api/auth/change-password',{method:'POST',body:JSON.stringify(d)});toast('تم تغيير كلمة المرور بنجاح');f.reset();return;}
       if(f.id==='closing-form'){e.preventDefault();return await submitClosing(f);}
       if(f.id==='grade-form'){e.preventDefault();return await submitGrades(f);}
-    }catch(err){e.preventDefault();toast(err.message,true);}
+    }catch(err){e.preventDefault();toast(uiError(err),true);}
   });
   $('#app').addEventListener('change',async e=>{
     if(e.target.matches('.student-group-check'))drawEnrollmentPricing();
@@ -1187,7 +1212,7 @@ async function filterAudit(q){const all=await api('/api/audit?q='+encodeURICompo
       const viewTake=e.target.closest('[data-view-stocktake]');if(viewTake)return stocktakeDetailsModal(viewTake.dataset.viewStocktake);
       const st=e.target.closest('[data-approve-stocktake]');if(st)return await approveStocktake(st.dataset.approveStocktake);
       const ga=e.target.closest('[data-archive-group]');if(ga){if(!demoConfirm('أرشفة المجموعة؟ سيتم الاحتفاظ بالحضور والفواتير التاريخية ولن تقبل تسجيلًا جديدًا.'))return;await api(`/api/groups/${ga.dataset.archiveGroup}/status?active=false`,{method:'PATCH',body:'{}'});toast('تمت أرشفة المجموعة');return await renderPage();}
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
 }
 /* ===== v1.4: branding (owner settings), install icons, invoices, printing ===== */
@@ -1255,7 +1280,7 @@ function handleLogoFile(file){
     img.onload=()=>{const S=512;const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,S,S);
       const r=Math.min(S/img.width,S/img.height);const w=img.width*r,hh=img.height*r;x.drawImage(img,(S-w)/2,(S-hh)/2,w,hh);
       let data=c.toDataURL('image/png');if(data.length>700000)data=c.toDataURL('image/jpeg',.88);
-      try{saveSettingsAndRefresh({logo:data},'تم تغيير اللوجو');}catch(e){toast(e.message,true);}};
+      try{saveSettingsAndRefresh({logo:data},'تم تغيير اللوجو');}catch(e){toast(uiError(e),true);}};
     img.src=fr.result;};
   fr.readAsDataURL(file);
 }
@@ -1366,7 +1391,7 @@ function printDoc(id){
       const sw=e.target.closest('[data-color]');if(sw)return await saveSettingsAndRefresh({color:sw.dataset.color},'تم تغيير اللون');
       const issue=e.target.closest('[data-issue-invoice]');if(issue)return await invoiceForm(issue.dataset.issueInvoice||'');
       const vi=e.target.closest('[data-view-invoice]');if(vi)return await invoiceModal(vi.dataset.viewInvoice);
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
   root.addEventListener('change',async e=>{
     try{
@@ -1376,7 +1401,7 @@ function printDoc(id){
       if(e.target.id==='inv-group'){const first=$('#invoice-form .inv-row');const fee=e.target.selectedOptions[0]?.dataset.fee;if(fee&&first&&first.querySelector('.inv-kind').value==='subscription'){first.querySelector('.inv-amt').value=fee;}invTotal();}
       if(e.target.matches('#invoice-form .inv-kind')){const lab=e.target.closest('.inv-row').querySelector('.inv-label');const d={subscription:'اشتراك شهري',discount:'خصم',other:''};if(!lab.value||Object.values(d).includes(lab.value))lab.value=d[e.target.value];invTotal();}
       if(e.target.id==='inv-carry')invTotal();
-    }catch(err){toast(err.message,true);}
+    }catch(err){toast(uiError(err),true);}
   });
   root.addEventListener('input',e=>{if(e.target.matches('#invoice-form .inv-amt'))invTotal();});
   root.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='center-name-input'){e.preventDefault();$('[data-action=save-center-name]').click();}});
@@ -1513,7 +1538,7 @@ boot();
     try {
       return await rawApi(path, opts);
     } catch (err) {
-      if (err && err.status === 402) planBlocked(err.message);
+      if (err && err.status === 402) planBlocked(uiError(err));
       throw err;
     }
   };
@@ -1611,7 +1636,7 @@ boot();
         toast('اللينك جاهز — ابعته لولي الأمر.');
       } catch (err) {
         if (win) win.close();
-        toast(err.message, true);
+        toast(uiError(err), true);
       }
       return;
     }
@@ -1622,7 +1647,7 @@ boot();
       try {
         await call('/api/report-link/revoke', { method: 'POST', body: JSON.stringify({ student_id: rv.dataset.reportRevoke }) });
         toast('تم إلغاء اللينك.');
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { toast(uiError(err), true); }
     }
   });
 
@@ -1661,7 +1686,7 @@ boot();
         '<button class="btn btn-primary" data-action="close-modal">تمام</button>');
       await renderPage();
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   });
 
@@ -1695,7 +1720,7 @@ boot();
     const host = document.getElementById('wa-log');
     if (!host) return;
     let data;
-    try { data = await call('/api/wa/log'); } catch (err) { host.innerHTML = '<p class="small muted">' + esc(err.message) + '</p>'; return; }
+    try { data = await call('/api/wa/log'); } catch (err) { host.innerHTML = '<p class="small muted">' + esc(uiError(err)) + '</p>'; return; }
     const s = window.DEMO.getSettings() || {};
     const set = (name, v) => { const el = document.querySelector('#wa-form [name="' + name + '"]'); if (el && v != null && v !== '') el.value = v; };
     set('wa_phone_id', s.wa_phone_id); set('wa_waba_id', s.wa_waba_id); set('wa_lang', s.wa_lang || 'ar');
@@ -1795,7 +1820,7 @@ boot();
       applyPrefs();
       toast('تم حفظ الشكل.');
       await renderPage();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   }, true);
 
   const _settingsPage = settingsPage;
@@ -1833,7 +1858,7 @@ boot();
       form.querySelector('[name="wa_token"]').value = '';
       toast('تم حفظ إعدادات واتساب.');
       await loadWa();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   }, true);
 
   document.addEventListener('click', async function (e) {
@@ -1845,7 +1870,7 @@ boot();
       const r = await call('/api/wa/test', { method: 'POST', body: JSON.stringify({ phone: phone }) });
       toast('اتسجلت رسالة تجريبية للرقم ' + r.phone + '. شوف السجل تحت.');
       await loadWa();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   });
 
   /* ---- typing a package of sessions fills the fee with sessions x session price ---- */
@@ -2103,7 +2128,7 @@ boot();
           '<button type="button" class="btn btn-primary btn-sm" data-create-student="' + esc(text) + '">أضيفه كطالب جديد باسم «' + esc(text) + '»</button></div>';
       } else if (box) box.innerHTML = '';
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }
 
@@ -2126,7 +2151,7 @@ boot();
       if (note) note.textContent = notes.slice(0, 3).join(' · ');
       if (notes.length) toast(notes[0], !!(r.skipped || []).length);
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }
 
@@ -2144,7 +2169,7 @@ boot();
       render();
       toast('اتضاف ' + r.student.name + ' بكود ' + r.student.code + '. تقدر تكمّل بيانات ولي الأمر من ملف الطالب.');
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   }
 
@@ -2160,7 +2185,7 @@ boot();
       s.results = null;
       render();
       toast('تم التراجع.');
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   }
 
   async function bulk(text) {
@@ -2255,7 +2280,7 @@ boot();
         });
       });
       await bulk(items.join('\n'));
-    } catch (err) { toast(err.message || 'تعذر قراءة الملف', true); }
+    } catch (err) { toast(uiError(err, 'تعذر قراءة الملف'), true); }
   });
 
   /* the button sits next to تعديل on every group row */
@@ -2508,7 +2533,7 @@ boot();
       const r = await call('/api/leads', { method: 'POST', body: JSON.stringify(payload) });
       toastMsg('اتضاف ' + r.lead.name + ' للمتابعة.');
       await refresh();
-    } catch (err) { toastMsg(err.message, true); }
+    } catch (err) { toastMsg(uiError(err), true); }
   });
 
   document.addEventListener('click', async function (e) {
@@ -2533,7 +2558,7 @@ boot();
         const r = await call('/api/leads/' + encodeURIComponent(conv.dataset.leadConvert) + '/convert', { method: 'POST', body: '{}' });
         toastMsg('اتعمل ملف طالب لـ ' + r.student.name + ' بكود ' + r.student.code + '. كمّل بياناته من ملف الطالب.');
         await refresh();
-      } catch (err) { conv.disabled = false; toastMsg(err.message, true); }
+      } catch (err) { conv.disabled = false; toastMsg(uiError(err), true); }
       return;
     }
     const del = e.target.closest('[data-lead-delete]');
@@ -2543,7 +2568,7 @@ boot();
       try {
         await call('/api/leads/' + encodeURIComponent(del.dataset.leadDelete), { method: 'DELETE' });
         await refresh();
-      } catch (err) { toastMsg(err.message, true); }
+      } catch (err) { toastMsg(uiError(err), true); }
     }
   });
 
@@ -2553,7 +2578,7 @@ boot();
       try {
         await call('/api/leads/' + encodeURIComponent(sel.dataset.leadStatus), { method: 'POST', body: JSON.stringify({ status: sel.value, touched: true }) });
         await refresh();
-      } catch (err) { toastMsg(err.message, true); }
+      } catch (err) { toastMsg(uiError(err), true); }
       return;
     }
     const next = e.target.closest('[data-lead-next]');
@@ -2561,7 +2586,7 @@ boot();
       try {
         await call('/api/leads/' + encodeURIComponent(next.dataset.leadNext), { method: 'POST', body: JSON.stringify({ next_follow_up: next.value }) });
         await refresh();
-      } catch (err) { toastMsg(err.message, true); }
+      } catch (err) { toastMsg(uiError(err), true); }
     }
   });
 
@@ -2572,7 +2597,7 @@ boot();
     try {
       shell(await leadsPage());
     } catch (err) {
-      shell('<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">' + esc(err.message) + '</p></div>');
+      shell('<div class="panel"><h2>تعذر تحميل الشاشة</h2><p class="muted">' + esc(uiError(err)) + '</p></div>');
     }
     ensureNav();
   };
@@ -2642,7 +2667,7 @@ boot();
     if (mk) {
       const kind = mk.dataset.kind === 'top' ? 'top' : 'attendance';
       try { await show(kind, (await call('/api/tv-link', { method: 'POST', body: JSON.stringify({ kind: kind }) })).url, ''); }
-      catch (err) { toast(err.message || 'مش عارف أجيب اللينك', true); }
+      catch (err) { toast(uiError(err, 'مش عارف أجيب اللينك'), true); }
       return;
     }
     const rv = e.target.closest && e.target.closest('[data-action="revoke-tv"]');
@@ -2652,7 +2677,7 @@ boot();
       try {
         const r = await call('/api/tv-link/revoke', { method: 'POST', body: JSON.stringify({ kind: kind }) });
         await show(kind, r.url, 'اللينك القديم بقى ملغي — ده لينك جديد.');
-      } catch (err) { toast(err.message || 'مش عارف ألغي اللينك', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف ألغي اللينك'), true); }
     }
   });
 
@@ -2711,7 +2736,7 @@ boot();
         body: JSON.stringify({ kind: f.kind.value, text: f.text.value, outcome: f.outcome.value, next_follow_up: f.next_follow_up.value }) });
       toast('اتحفظت');
       await renderPage();
-    } catch (err) { toast(err.message || 'مش عارف أحفظ', true); }
+    } catch (err) { toast(uiError(err, 'مش عارف أحفظ'), true); }
   });
 
   document.addEventListener('click', async function (e) {
@@ -2721,7 +2746,7 @@ boot();
       await call('/api/students/' + encodeURIComponent(state.studentId) + '/notes?id=' + encodeURIComponent(del.getAttribute('data-del-note')), { method: 'DELETE' });
       toast('اتمسحت');
       await renderPage();
-    } catch (err) { toast(err.message || 'مش عارف أمسح', true); }
+    } catch (err) { toast(uiError(err, 'مش عارف أمسح'), true); }
   });
 
   const _profile = studentProfilePage;
@@ -2798,7 +2823,7 @@ boot();
         await call('/api/exams', { method: 'POST', body: JSON.stringify({ group_id: f.group_id.value, title: f.title.value, month: f.month.value, questions }) });
         toast('تم حفظ الامتحان');
         await renderPage();
-      } catch (err) { toast(err.message || 'مش عارف أحفظ الامتحان', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف أحفظ الامتحان'), true); }
       return;
     }
     if (e.target.id === 'exam-grade-form') {
@@ -2809,7 +2834,7 @@ boot();
         const r = await call('/api/exams/' + encodeURIComponent(f.exam_id.value) + '/submit', { method: 'POST', body: JSON.stringify({ student_id: f.student_id.value, answers }) });
         toast('الدرجة ' + r.correct + ' من ' + r.max + ' (' + r.percentage + '%) — اتسجلت في سجل الدرجات');
         f.answers.value = '';
-      } catch (err) { toast(err.message || 'مش عارف أصحح', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف أصحح'), true); }
     }
   });
 
@@ -2887,7 +2912,7 @@ boot();
       await call('/api/makeups', { method: 'POST', body: JSON.stringify(body) });
       toast('تم حجز الحصة');
       await renderPage();
-    } catch (err) { toast(err.message || 'مش عارف أحجز الحصة', true); }
+    } catch (err) { toast(uiError(err, 'مش عارف أحجز الحصة'), true); }
   });
 
   document.addEventListener('click', async function (e) {
@@ -2910,7 +2935,7 @@ boot();
         await call('/api/makeups/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ status }) });
         toast(status === 'done' ? 'تم تسجيل الحصة' : 'اتلغى الحجز');
         await renderPage();
-      } catch (err) { toast(err.message || 'مش عارف أعدّل الحجز', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف أعدّل الحجز'), true); }
     }
   });
 
@@ -3113,7 +3138,7 @@ boot();
       window.toast('اتسجلت المتابعة في ملف الطالب');
       await paint(true);
     } catch (e) {
-      window.toast((e && e.message) || 'تعذر حفظ المتابعة.', true);
+      window.toast(uiError(e, 'تعذر حفظ المتابعة.'), true);
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }
@@ -3153,7 +3178,7 @@ boot();
       window.open(url, '_blank', 'noopener');
       if (typeof toast === 'function') toast('كشف الحساب اتفتح في تاب جديد. تقدر تطبعه أو تحفظه PDF.');
     } catch (err) {
-      if (typeof toast === 'function') toast(err.message, true);
+      if (typeof toast === 'function') toast(uiError(err), true);
     } finally {
       btn.disabled = false;
     }
@@ -3417,7 +3442,7 @@ boot();
       }
       await refresh();
     } catch (e) {
-      say(e.message || 'تعذر تنفيذ العملية', true);
+      say(uiError(e, 'تعذر تنفيذ العملية'), true);
       busy = false;
       return;
     }
@@ -3433,7 +3458,7 @@ boot();
       render();
     } catch (e) {
       host().innerHTML = '<div class="gv-sheet"><div class="gv-head"><button type="button" class="gv-close" data-gv-close aria-label="إغلاق">✕</button>' +
-        '<div class="gv-title"><h2>تعذر فتح المجموعة</h2><div class="small muted">' + esc(e.message || '') + '</div></div></div></div>';
+        '<div class="gv-title"><h2>تعذر فتح المجموعة</h2><div class="small muted">' + esc(uiError(e)) + '</div></div></div></div>';
     }
   }
 

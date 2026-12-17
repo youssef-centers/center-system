@@ -21,7 +21,7 @@
     try {
       return await rawApi(path, opts);
     } catch (err) {
-      if (err && err.status === 402) planBlocked(err.message);
+      if (err && err.status === 402) planBlocked(uiError(err));
       throw err;
     }
   };
@@ -119,7 +119,7 @@
         toast('اللينك جاهز — ابعته لولي الأمر.');
       } catch (err) {
         if (win) win.close();
-        toast(err.message, true);
+        toast(uiError(err), true);
       }
       return;
     }
@@ -130,7 +130,7 @@
       try {
         await call('/api/report-link/revoke', { method: 'POST', body: JSON.stringify({ student_id: rv.dataset.reportRevoke }) });
         toast('تم إلغاء اللينك.');
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { toast(uiError(err), true); }
     }
   });
 
@@ -169,7 +169,7 @@
         '<button class="btn btn-primary" data-action="close-modal">تمام</button>');
       await renderPage();
     } catch (err) {
-      toast(err.message, true);
+      toast(uiError(err), true);
     }
   });
 
@@ -203,7 +203,7 @@
     const host = document.getElementById('wa-log');
     if (!host) return;
     let data;
-    try { data = await call('/api/wa/log'); } catch (err) { host.innerHTML = '<p class="small muted">' + esc(err.message) + '</p>'; return; }
+    try { data = await call('/api/wa/log'); } catch (err) { host.innerHTML = '<p class="small muted">' + esc(uiError(err)) + '</p>'; return; }
     const s = window.DEMO.getSettings() || {};
     const set = (name, v) => { const el = document.querySelector('#wa-form [name="' + name + '"]'); if (el && v != null && v !== '') el.value = v; };
     set('wa_phone_id', s.wa_phone_id); set('wa_waba_id', s.wa_waba_id); set('wa_lang', s.wa_lang || 'ar');
@@ -303,7 +303,7 @@
       applyPrefs();
       toast('تم حفظ الشكل.');
       await renderPage();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   }, true);
 
   const _settingsPage = settingsPage;
@@ -341,7 +341,7 @@
       form.querySelector('[name="wa_token"]').value = '';
       toast('تم حفظ إعدادات واتساب.');
       await loadWa();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   }, true);
 
   document.addEventListener('click', async function (e) {
@@ -353,7 +353,7 @@
       const r = await call('/api/wa/test', { method: 'POST', body: JSON.stringify({ phone: phone }) });
       toast('اتسجلت رسالة تجريبية للرقم ' + r.phone + '. شوف السجل تحت.');
       await loadWa();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) { toast(uiError(err), true); }
   });
 
   /* ---- typing a package of sessions fills the fee with sessions x session price ---- */

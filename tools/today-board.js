@@ -138,7 +138,7 @@
       window.toast('اتسجلت المتابعة في ملف الطالب');
       await paint(true);
     } catch (e) {
-      window.toast((e && e.message) || 'تعذر حفظ المتابعة.', true);
+      window.toast(uiError(e, 'تعذر حفظ المتابعة.'), true);
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }

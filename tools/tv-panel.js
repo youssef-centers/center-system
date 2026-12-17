@@ -40,7 +40,7 @@
     if (mk) {
       const kind = mk.dataset.kind === 'top' ? 'top' : 'attendance';
       try { await show(kind, (await call('/api/tv-link', { method: 'POST', body: JSON.stringify({ kind: kind }) })).url, ''); }
-      catch (err) { toast(err.message || 'مش عارف أجيب اللينك', true); }
+      catch (err) { toast(uiError(err, 'مش عارف أجيب اللينك'), true); }
       return;
     }
     const rv = e.target.closest && e.target.closest('[data-action="revoke-tv"]');
@@ -50,7 +50,7 @@
       try {
         const r = await call('/api/tv-link/revoke', { method: 'POST', body: JSON.stringify({ kind: kind }) });
         await show(kind, r.url, 'اللينك القديم بقى ملغي — ده لينك جديد.');
-      } catch (err) { toast(err.message || 'مش عارف ألغي اللينك', true); }
+      } catch (err) { toast(uiError(err, 'مش عارف ألغي اللينك'), true); }
     }
   });
 
