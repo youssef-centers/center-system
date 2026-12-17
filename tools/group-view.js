@@ -43,7 +43,10 @@
 
   function sessionsLine(row) {
     if (row.cycle !== 'monthly' && row.sessions_bought != null) {
-      return 'حضر ' + row.sessions_used + ' من ' + row.sessions_bought + ' حصة' + (row.remaining_sessions != null ? ' · باقي ' + row.remaining_sessions : '');
+      if (row.sessions_used > row.sessions_bought) {
+        return 'حضر ' + row.sessions_used + ' حصة · الباقة (' + row.sessions_bought + ') خلصت';
+      }
+      return 'حضر ' + row.sessions_used + ' من ' + row.sessions_bought + ' حصة' + (row.remaining_sessions ? ' · باقي ' + row.remaining_sessions : '');
     }
     return 'حضر ' + row.attended_month + ' حصة الشهر ده' + (row.absent_month ? ' · غاب ' + row.absent_month : '');
   }
@@ -73,7 +76,7 @@
     const info = [
       g.subject ? esc(g.subject) : '', g.grade ? esc(g.grade) : '', g.teacher_name ? 'م. ' + esc(g.teacher_name) : '',
       (g.days_label ? esc(g.days_label) + ' · ' : '') + t12(g.starts_at) + ' – ' + t12(g.ends_at),
-      g.room ? 'قاعة ' + esc(g.room) : '', 'الاشتراك ' + money(g.default_fee) + ' ج.م',
+      g.room ? (/^قاعة/.test(g.room) ? esc(g.room) : 'قاعة ' + esc(g.room)) : '', 'الاشتراك ' + money(g.default_fee) + ' ج.م',
       g.billing_cycle === 'monthly' ? 'تحصيل شهري' : 'باقة حصص',
     ].filter(Boolean);
 
