@@ -74,6 +74,12 @@
     }
   }, true);
 
+  // the ✕ in the drawer header does the same job as the backdrop
+  document.addEventListener('click', function (e) {
+    const el = e.target;
+    if (el && el.closest && el.closest('.drawer-close')) { e.preventDefault(); close(); }
+  }, true);
+
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close();
   });

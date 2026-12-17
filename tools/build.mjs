@@ -14,6 +14,8 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
+const BUILD_ID = 'ui-2026-12-17p';
+
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
 must(engineStart > 0, 'engine start');
@@ -393,6 +395,9 @@ fs.copyFileSync('/downloads/center-system/tools/page-actions.js', '/downloads/ce
 const stamp = createHash('sha1').update(cssOut).update(jsOut).digest('hex').slice(0, 8);
 work = work.replace('</head>', '<link rel="stylesheet" href="/app.css?v=' + stamp + '">\n</head>');
 work = work.replace('</body>', '<script defer src="/app.js?v=' + stamp + '"></script>\n</body>');
+
+work = work.replace(/__BUILD__/g, BUILD_ID);
+work = work.replace('</head>', '<meta name="build" content="' + BUILD_ID + '">\n</head>');
 
 fs.writeFileSync('/downloads/center-system/public/index.html', work);
 console.log('engine.js bytes:', engine.length);
