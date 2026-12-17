@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'ui-2026-12-17m';
+const BUILD = 'ui-2026-12-17n';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -1899,7 +1899,9 @@ async function serveStatic(req, res, url) {
     const immutable = /\.(css|js|woff2)$/.test(ext);
     const headers = {
       'Content-Type': type,
-      'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
+      // the shell must never come from cache: it names the hashed asset files,
+      // and a stale shell is how a phone kept showing an old build after a deploy
+      'Cache-Control': ext === '.html' ? 'no-store, must-revalidate' : (immutable ? 'public, max-age=31536000, immutable' : 'no-cache'),
       Vary: 'Accept-Encoding',
     };
     if (compressible && acceptsGzip) {
