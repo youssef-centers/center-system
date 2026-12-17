@@ -661,6 +661,21 @@ function createEngine(DB, sessionId, hooks) {
     return kids;
   }
 
+  const WEEKDAY_NUM = { 'السبت': 6, 'الأحد': 0, 'الاحد': 0, 'الاثنين': 1, 'الإثنين': 1,
+    'الثلاثاء': 2, 'الأربعاء': 3, 'الاربعاء': 3, 'الخميس': 4, 'الجمعة': 5 };
+  function isLastSessionOfMonth(group, day) {
+    const names = daysOf(group) || [];
+    const nums = names.map((d) => WEEKDAY_NUM[String(d || '').trim()]).filter((n) => typeof n === 'number');
+    if (!nums.length) return false;
+    const d = new Date(String(day).slice(0, 10) + 'T00:00:00');
+    if (isNaN(d.getTime())) return false;
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    for (let i = lastDay; i >= 1; i -= 1) {
+      const t = new Date(d.getFullYear(), d.getMonth(), i);
+      if (nums.indexOf(t.getDay()) >= 0) return i === d.getDate();
+    }
+    return false;
+  }
   function sessionDatesBefore(sessions, day) {
     return Object.keys(sessions || {})
       .filter((d) => String(d).slice(0, 10) < String(day))
@@ -693,12 +708,14 @@ function createEngine(DB, sessionId, hooks) {
     const day = String(date || DB.today).slice(0, 10);
     const days = daysOf(g);
     const history = sessionDatesBefore(sessions, day);
+    const monthLast = isLastSessionOfMonth(g, day);
     const mark = (row) => {
       const b = blocks[row.student_id] || null;
       const out = !!(b && b.exhausted);
       return Object.assign(row, { outside_block: out, block: out ? b : null,
         block_bought: b ? b.bought : null,
         sub_note: out ? null : lastOfMonthNote(b, days, day, !!(row && row.status)),
+        month_last: monthLast,
         abs: absenceHistory(sessions, history, row.student_id) });
     };
     if (sessions[date]) return clone(sessions[date]).map(mark);
