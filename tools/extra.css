@@ -334,3 +334,14 @@ html{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){
   .sidebar.open,.sidebar.closing,.nav-backdrop,.sidebar.open .nav-list .nav-btn{animation:none !important}
 }
+
+/* ---------- tables on a phone ----------
+   Every cell was white-space:nowrap, so on a narrow screen the words were cut off
+   and the action buttons in the last column ran into each other. */
+@media(max-width:760px){
+  .data-table td,.data-table th{white-space:normal}
+  .data-table td:last-child{vertical-align:top}
+  .data-table .actions{flex-direction:column;align-items:flex-end;gap:2px}
+  .data-table .actions .link-btn{white-space:nowrap;padding:3px 0}
+  .data-table td:last-child .link-btn{display:inline-block;white-space:nowrap;padding:3px 0}
+}
