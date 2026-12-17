@@ -1,6 +1,6 @@
 /* One group, opened from the groups table: who is in it, and where each student
-   stands on money. The state comes from the invoices and payments the centre
-   already records: مدفوع، متأخر بكام يوم، مستحق، أو لسه مدفعش. */
+   stands on money. The state is read from the student's invoice, never typed by
+   hand: مدفوع، دفع جزء من المبلغ (with what is left)، لم يدفع، أو مفيش فاتورة. */
 (function () {
   const call = (p) => window.DEMO.api(p);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,31 +27,38 @@
     document.documentElement.classList.remove('gv-open');
   }
 
-  const STATE_TEXT = {
-    paid: 'مدفوع', late: 'متأخر', due: 'مستحق', none: 'لسه مدفعش',
-  };
+  function moneyLine(row) {
+    const lateNote = row.late ? ' · <span class="gv-late-note">متأخر ' + row.days_late + ' يوم</span>' : '';
+    if (row.state === 'paid') {
+      return 'دفع ' + money(row.paid_amount || row.invoice_amount) + ' ج.م' + (row.period ? ' · ' + esc(row.period) : '') + (row.paid_at ? ' · ' + esc(row.paid_at) : '');
+    }
+    if (row.state === 'partial') {
+      return 'دفع ' + money(row.paid_amount) + ' من ' + money(row.invoice_amount) + ' ج.م · <b>فاضل ' + money(row.remaining) + ' ج.م</b>' + lateNote;
+    }
+    if (row.state === 'unpaid') {
+      return 'المطلوب <b>' + money(row.remaining) + ' ج.م</b>' + (row.period ? ' · ' + esc(row.period) : '') + lateNote;
+    }
+    return 'مفيش فاتورة على المجموعة دي' + (row.cycle !== 'monthly' && row.remaining_sessions != null ? '' : '');
+  }
 
-  function chip(row) {
-    return '<span class="gv-badge gv-' + row.state + '">' + esc(row.label) + '</span>';
+  function sessionsLine(row) {
+    if (row.cycle !== 'monthly' && row.sessions_bought != null) {
+      return 'حضر ' + row.sessions_used + ' من ' + row.sessions_bought + ' حصة' + (row.remaining_sessions != null ? ' · باقي ' + row.remaining_sessions : '');
+    }
+    return 'حضر ' + row.attended_month + ' حصة الشهر ده' + (row.absent_month ? ' · غاب ' + row.absent_month : '');
   }
 
   function studentRow(row) {
-    const bits = [];
-    if (row.state === 'late') bits.push('مستحق ' + money(row.amount) + ' ج.م من ' + esc(row.period || row.due_date));
-    if (row.state === 'due') bits.push('مستحق ' + money(row.amount) + ' ج.م · ' + esc(row.period || ''));
-    if (row.state === 'paid') bits.push('دفع ' + money(row.amount) + ' ج.م' + (row.period ? ' · ' + esc(row.period) : ''));
-    if (row.state === 'none') bits.push('مفيش فاتورة مستحقة عليه');
-    if (row.cycle !== 'monthly' && row.sessions_bought != null) {
-      bits.push('حضر ' + row.sessions_used + ' من ' + row.sessions_bought + ' حصص' + (row.remaining_sessions != null ? ' · باقي ' + row.remaining_sessions : ''));
-    } else {
-      bits.push('حضر ' + row.attended_month + ' حصة الشهر ده' + (row.absent_month ? ' · غاب ' + row.absent_month : ''));
-    }
-    return '<li class="gv-row">' +
-      '<div class="gv-who"><strong>' + esc(row.name) + '</strong>' +
-      '<span class="small muted" dir="ltr">' + esc(row.code) + '</span>' +
-      (row.guardian_phone ? '<span class="small muted gv-phone" dir="ltr">' + esc(row.guardian_phone) + '</span>' : '') +
+    return '<li class="gv-row gv-r-' + row.state + '">' +
+      '<div class="gv-top">' +
+        '<div class="gv-who"><strong>' + esc(row.name) + '</strong>' +
+          '<span class="small muted" dir="ltr">' + esc(row.code) + '</span>' +
+          (row.guardian_phone ? '<span class="small muted gv-phone" dir="ltr">' + esc(row.guardian_phone) + '</span>' : '') +
+        '</div>' +
+        '<span class="gv-badge gv-' + row.state + '">' + esc(row.label.split(' — ')[0]) + '</span>' +
       '</div>' +
-      '<div class="gv-state">' + chip(row) + '<span class="small muted">' + bits.join(' · ') + '</span></div>' +
+      '<div class="gv-line">' + moneyLine(row) + '</div>' +
+      '<div class="gv-line small muted">' + sessionsLine(row) + '</div>' +
       '</li>';
   }
 
@@ -60,14 +67,14 @@
     const g = data.group;
     const t = data.totals;
     const shown = data.students.filter((r) => filter === 'all' || r.state === filter);
-    const tabs = [['all', 'الكل', data.students.length], ['late', 'متأخر', t.late], ['due', 'مستحق', t.due], ['none', 'لسه مدفعش', t.none], ['paid', 'مدفوع', t.paid]];
+    const tabs = [['all', 'الكل', t.students], ['unpaid', 'لم يدفع', t.unpaid], ['partial', 'دفع جزء', t.partial], ['paid', 'مدفوع', t.paid], ['none', 'مفيش فاتورة', t.none]];
     const tabHtml = tabs.map(([k, label, n]) =>
       '<button type="button" class="gv-tab' + (filter === k ? ' active' : '') + '" data-gv-filter="' + k + '">' + label + ' <b>' + n + '</b></button>').join('');
     const info = [
       g.subject ? esc(g.subject) : '', g.grade ? esc(g.grade) : '', g.teacher_name ? 'م. ' + esc(g.teacher_name) : '',
       (g.days_label ? esc(g.days_label) + ' · ' : '') + t12(g.starts_at) + ' – ' + t12(g.ends_at),
       g.room ? 'قاعة ' + esc(g.room) : '', 'الاشتراك ' + money(g.default_fee) + ' ج.م',
-      g.billing_cycle === 'monthly' ? 'تحصيل شهري' : 'باقة ' + (g.session_fee ? money(g.session_fee) + ' ج.م للحصة' : 'حصص'),
+      g.billing_cycle === 'monthly' ? 'تحصيل شهري' : 'باقة حصص',
     ].filter(Boolean);
 
     host().innerHTML =
@@ -80,11 +87,12 @@
           '<div class="gv-stats">' +
             '<div class="gv-stat"><b>' + t.students + '</b><span>طالب</span></div>' +
             '<div class="gv-stat gv-s-paid"><b>' + t.paid + '</b><span>مدفوع</span></div>' +
-            '<div class="gv-stat gv-s-late"><b>' + t.late + '</b><span>متأخر</span></div>' +
-            '<div class="gv-stat gv-s-none"><b>' + t.none + '</b><span>لسه مدفعش</span></div>' +
+            '<div class="gv-stat gv-s-partial"><b>' + t.partial + '</b><span>دفع جزء</span></div>' +
+            '<div class="gv-stat gv-s-unpaid"><b>' + t.unpaid + '</b><span>لم يدفع</span></div>' +
           '</div>' +
           '<div class="gv-money">' +
-            '<span>متأخرات المجموعة <b>' + money(t.overdue_amount) + ' ج.م</b></span>' +
+            '<span>فاضل على المجموعة <b>' + money(t.open_amount) + ' ج.م</b></span>' +
+            (t.overdue_amount ? '<span class="gv-late-note">متأخر <b>' + money(t.overdue_amount) + ' ج.م</b></span>' : '') +
             '<span>محصّل الشهر <b>' + money(t.collected_month) + ' ج.م</b></span>' +
           '</div>' +
           '<div class="gv-tabs">' + tabHtml + '</div>' +

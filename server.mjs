@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'ui-2026-12-17z';
+const BUILD = 'ui-2026-12-18a';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -759,45 +759,56 @@ async function handleApi(req, res, url) {
         remaining = sessionsBought == null ? null : Math.max(0, sessionsBought - sessionsUsed);
       }
 
+      // The state comes from the invoice itself: fully paid, part of it paid, or
+      // nothing paid yet. Nothing here is typed by hand.
+      const byDue = invoices.slice().sort((a, b) => String(b.due_date || '').localeCompare(String(a.due_date || '')));
+      const current = open.length ? open[0].inv : (byDue[0] || null);
       let state = 'none';
       let daysLate = null;
       let daysLeft = null;
       let period = '';
-      let amount = openTotal;
-      if (open.length) {
-        const first = open[0].inv;
-        period = first.period_label || '';
-        const due = String(first.due_date || today).slice(0, 10);
-        if (due < today) { state = 'late'; daysLate = dayDiff(due, today); }
-        else { state = 'due'; daysLeft = dayDiff(today, due); }
-      } else if (settled.length) {
-        state = 'paid';
-        period = settled[0].inv.period_label || '';
-        amount = money(settled[0].inv.amount);
-        daysLeft = null;
+      let amount = 0;
+      let paidAmount = 0;
+      let remainingAmount = 0;
+      if (current) {
+        const rec = withBalance.find((x) => x.inv.id === current.id) || { paid: 0, balance: money(current.amount), paid_at: '' };
+        amount = money(current.amount);
+        paidAmount = money(rec.paid);
+        remainingAmount = money(rec.balance);
+        period = current.period_label || '';
+        const due = String(current.due_date || today).slice(0, 10);
+        if (remainingAmount <= 0) state = 'paid';
+        else if (paidAmount > 0) state = 'partial';
+        else state = 'unpaid';
+        if (remainingAmount > 0) {
+          if (due < today) daysLate = dayDiff(due, today);
+          else daysLeft = dayDiff(today, due);
+        }
+        amount = remainingAmount > 0 ? remainingAmount : amount;
       }
 
       const label = state === 'paid'
         ? 'مدفوع'
-        : state === 'late'
-          ? 'متأخر ' + daysLate + ' يوم'
-          : state === 'due'
-            ? 'مستحق خلال ' + daysLeft + ' يوم'
-            : 'لسه مدفعش';
+        : state === 'partial'
+          ? 'دفع جزء — فاضل ' + remainingAmount.toLocaleString('en-US') + ' ج.م'
+          : state === 'unpaid'
+            ? 'لم يدفع — ' + amount.toLocaleString('en-US') + ' ج.م'
+            : 'مفيش فاتورة';
 
       return {
         id: st.id || en.student_id, code: st.code || '', name: st.name || '',
         guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
-        state, label, period, amount,
-        due_date: open.length ? String(open[0].inv.due_date || '').slice(0, 10) : '',
-        days_late: daysLate, days_left: daysLeft,
-        paid_at: state === 'paid' ? (settled[0].paid_at || '') : '',
+        state, label, period, amount, paid_amount: paidAmount, remaining: remainingAmount,
+        invoice_amount: current ? money(current.amount) : 0,
+        due_date: current ? String(current.due_date || '').slice(0, 10) : '',
+        days_late: daysLate, days_left: daysLeft, late: daysLate != null,
+        paid_at: state === 'paid' ? ((withBalance.find((x) => current && x.inv.id === current.id) || {}).paid_at || '') : '',
         invoices_open: open.length, invoices_paid: settled.length,
         cycle, sessions_bought: sessionsBought, sessions_used: sessionsUsed, remaining_sessions: remaining,
         attended_month: present, absent_month: absent,
       };
     }).sort((a, b) => {
-      const rank = { late: 0, due: 1, none: 2, paid: 3 };
+      const rank = { unpaid: 0, partial: 1, none: 2, paid: 3 };
       const d = (rank[a.state] ?? 9) - (rank[b.state] ?? 9);
       return d || String(a.name).localeCompare(String(b.name), 'ar');
     });
@@ -817,9 +828,11 @@ async function handleApi(req, res, url) {
         billing_cycle: g.billing_cycle || 'monthly', capacity: Number(g.capacity || 0), students: rows.length,
       },
       totals: {
-        students: rows.length, paid: count('paid'), late: count('late'), due: count('due'), none: count('none'),
-        overdue_amount: rows.reduce((a, r) => a + (r.state === 'late' ? r.amount : 0), 0),
-        open_amount: rows.reduce((a, r) => a + ((r.state === 'late' || r.state === 'due') ? r.amount : 0), 0),
+        students: rows.length, paid: count('paid'), partial: count('partial'), unpaid: count('unpaid'), none: count('none'),
+        late: rows.filter((r) => r.late).length,
+        overdue_amount: rows.reduce((a, r) => a + (r.late ? r.remaining : 0), 0),
+        open_amount: rows.reduce((a, r) => a + r.remaining, 0),
+        collected_all: rows.reduce((a, r) => a + r.paid_amount, 0),
         collected_month: monthPayments.reduce((a, pay) => a + money(pay.amount), 0),
       },
       students: rows,
