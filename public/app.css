@@ -702,10 +702,6 @@ html.gv-open{overflow:hidden}
 .attendance-row .student-name,.attendance-row .student-name>div{min-width:0}
 @media (max-width:520px){.att-abs{font-size:12px}}
 
-/* ---- attendance: the quiet line for the last session of the month ---- */
-.att-month{display:block;margin-top:4px;font-size:12.5px;line-height:1.4;color:var(--muted,#93a2b8)}
-@media (max-width:520px){.att-month{font-size:12px}}
-
 /* ============================================================
    Looks for the centre system.
    Five themes, each a full palette over the same markup: the light theme the

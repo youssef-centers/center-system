@@ -1011,21 +1011,6 @@ window.DEMO_QR = {"S00005":"data:image/svg+xml;charset=utf-8,%3C%3Fxml%20version
     return kids;
   }
 
-  const WEEKDAY_NUM = { 'السبت': 6, 'الأحد': 0, 'الاحد': 0, 'الاثنين': 1, 'الإثنين': 1,
-    'الثلاثاء': 2, 'الأربعاء': 3, 'الاربعاء': 3, 'الخميس': 4, 'الجمعة': 5 };
-  function isLastSessionOfMonth(group, day) {
-    const names = daysOf(group) || [];
-    const nums = names.map((d) => WEEKDAY_NUM[String(d || '').trim()]).filter((n) => typeof n === 'number');
-    if (!nums.length) return false;
-    const d = new Date(String(day).slice(0, 10) + 'T00:00:00');
-    if (isNaN(d.getTime())) return false;
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    for (let i = lastDay; i >= 1; i -= 1) {
-      const t = new Date(d.getFullYear(), d.getMonth(), i);
-      if (nums.indexOf(t.getDay()) >= 0) return i === d.getDate();
-    }
-    return false;
-  }
   function sessionDatesBefore(sessions, day) {
     return Object.keys(sessions || {})
       .filter((d) => String(d).slice(0, 10) < String(day))
@@ -1058,14 +1043,12 @@ window.DEMO_QR = {"S00005":"data:image/svg+xml;charset=utf-8,%3C%3Fxml%20version
     const day = String(date || DB.today).slice(0, 10);
     const days = daysOf(g);
     const history = sessionDatesBefore(sessions, day);
-    const monthLast = isLastSessionOfMonth(g, day);
     const mark = (row) => {
       const b = blocks[row.student_id] || null;
       const out = !!(b && b.exhausted);
       return Object.assign(row, { outside_block: out, block: out ? b : null,
         block_bought: b ? b.bought : null,
         sub_note: out ? null : lastOfMonthNote(b, days, day, !!(row && row.status)),
-        month_last: monthLast,
         abs: absenceHistory(sessions, history, row.student_id) });
     };
     if (sessions[date]) return clone(sessions[date]).map(mark);
@@ -2220,9 +2203,6 @@ function uiError(e, fallback){
   return raw;
 }
 function arDayShort(iso){const d=new Date(String(iso||'').slice(0,10)+'T00:00:00');if(isNaN(d.getTime()))return String(iso||'');const days=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];return days[d.getDay()]+' '+d.getDate()+'/'+(d.getMonth()+1);}
-function monthChip(r){
-  return r&&r.month_last ? '<span class="small muted att-month">آخر حصة في الشهر</span>' : '';
-}
 function absChip(r){
   const a=r&&r.abs;
   if(!a||!a.last)return '';
@@ -2527,7 +2507,7 @@ async function attendancePage(){
   if(window.OfflineAtt)rows=await OfflineAtt.applyLocal(state.attendanceGroup,state.attendanceDate,rows);
   state.attendance=rows;
   const syncBar=window.OfflineAtt?await OfflineAtt.barWithCount(cachedAt):'';
-  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${absChip(r)}${monthChip(r)}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
+  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${absChip(r)}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
   return pageHead('الحضور والغياب','الحضور مستقل لكل مجموعة، ولا تُجمع حصص المواد المختلفة.')+panel('تسجيل حضور الحصة',body);
 }
 async function financePage(){
