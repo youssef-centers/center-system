@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'carbon-2026-12-17';
+const BUILD = 'looks-2026-12-17';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -150,7 +150,12 @@ const publicUser = (u) => ({
   id: u.id, name: u.name, username: u.username, role: u.role,
   phone: u.phone || '', subject: u.subject || '', active: u.active === 0 ? 0 : 1,
   student_id: u.student_id || null,
+  theme: LOOKS.includes(u.theme) ? u.theme : 'light',
 });
+
+// The looks a user can pick for their own screen. 'light' is the system's own
+// theme and stays the default; the rest are the palettes from Yusuf's mockup.
+const LOOKS = ['light', 'chalk-arch', 'carbon-deep', 'volt-obsidian', 'midnight-executive', 'royal-graphite'];
 
 const centerPublic = (doc) => {
   const center = Object.assign({}, (doc.me && doc.me.center) || {});
@@ -489,6 +494,15 @@ async function handleApi(req, res, url) {
       await store.saveCenter(center.id, doc);
       return sendJson(res, 200, maskSettings(next));
     }
+  }
+
+  /* ---- the look this user picked for their own screen ---- */
+  if (p === '/api/me/theme' && method === 'POST') {
+    const wanted = String((body && body.theme) || '').trim();
+    if (!LOOKS.includes(wanted)) return sendJson(res, 400, { error: 'شكل غير معروف.' });
+    user.theme = wanted;
+    await store.saveCenter(center.id, doc);
+    return sendJson(res, 200, { theme: wanted });
   }
 
   /* ---- this month against last month ---- */

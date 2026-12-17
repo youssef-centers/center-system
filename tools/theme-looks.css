@@ -1,0 +1,251 @@
+/* ============================================================
+   Looks for the centre system.
+   Five themes, each a full palette over the same markup: the light theme the
+   system shipped with stays the default and is untouched unless a user picks
+   one of these. Visual layer only — colours, borders, shadows, motion.
+   Print always falls back to the light palette.
+   ============================================================ */
+
+/* ---------- 1. Chalk Arch (light) ---------------------------------- */
+html[data-theme="chalk-arch"] {
+  --bg: #e8e9e1; --surface: #f4f5ef; --surface-2: #ffffff; --panel-3: #e1e4d9;
+  --ink: #151b17; --muted: #667067; --line: #17201820; --line-strong: #17201838;
+  --accent: #a8cc1f; --accent-ink: #11170c;
+  --primary: #7ba00d; --primary-soft: #dfe9c4;
+  --field-bg: #ffffff; --hover: #ffffff;
+  --topbar: #16273a; --sidebar: #f4f5ef;
+  --green: #1f7a4d; --green-soft: #dcefe2;
+  --red: #d94332; --red-soft: #fbe3df;
+  --amber: #8a5a00; --amber-soft: #f6eccd;
+  --shadow: 0 12px 30px #1b24151c;
+  color-scheme: light;
+}
+
+/* ---------- 2. Carbon Deep ----------------------------------------- */
+html[data-theme="carbon-deep"] {
+  --bg: #070a08; --surface: #101612; --surface-2: #151e18; --panel-3: #1c2920;
+  --ink: #f4f7f2; --muted: #9aa69d; --line: #ffffff1f; --line-strong: #ffffff33;
+  --accent: #c8f135; --accent-ink: #101509;
+  --primary: #c8f135; --primary-soft: #c8f1351f;
+  --field-bg: #0c120e; --hover: #ffffff0d;
+  --topbar: #0d130f; --sidebar: #0d130f;
+  --green: #5ad48b; --green-soft: #16301f;
+  --red: #ff604b; --red-soft: #331714;
+  --amber: #e9b94f; --amber-soft: #33260f;
+  --shadow: 0 18px 45px #00000080;
+  color-scheme: dark;
+}
+
+/* ---------- 3. Volt Obsidian --------------------------------------- */
+html[data-theme="volt-obsidian"] {
+  --bg: #0b110d; --surface: #111b14; --surface-2: #19251c; --panel-3: #253329;
+  --ink: #f7faf4; --muted: #a4b2a6; --line: #c8f13530; --line-strong: #c8f13555;
+  --accent: #d2fa3c; --accent-ink: #101509;
+  --primary: #d2fa3c; --primary-soft: #d2fa3c1f;
+  --field-bg: #0e1510; --hover: #ffffff0f;
+  --topbar: #0e1710; --sidebar: #0e1710;
+  --green: #6ee7a0; --green-soft: #14301f;
+  --red: #ff604b; --red-soft: #331714;
+  --amber: #e9b94f; --amber-soft: #33260f;
+  --shadow: 0 18px 50px #000000a8;
+  color-scheme: dark;
+}
+
+/* ---------- 4. Midnight Executive ---------------------------------- */
+html[data-theme="midnight-executive"] {
+  --bg: #08111f; --surface: #101d30; --surface-2: #162740; --panel-3: #203653;
+  --ink: #f2f6fc; --muted: #9aacc3; --line: #8db8e52b; --line-strong: #8db8e555;
+  --accent: #55c8f2; --accent-ink: #071521;
+  --primary: #55c8f2; --primary-soft: #55c8f21f;
+  --field-bg: #0b1626; --hover: #ffffff10;
+  --topbar: #0b1626; --sidebar: #0b1626;
+  --green: #63d6a2; --green-soft: #10301f;
+  --red: #ff6b78; --red-soft: #331a20;
+  --amber: #f0c063; --amber-soft: #33260f;
+  --shadow: 0 18px 48px #020916aa;
+  color-scheme: dark;
+}
+
+/* ---------- 5. Royal Graphite -------------------------------------- */
+html[data-theme="royal-graphite"] {
+  --bg: #171719; --surface: #222326; --surface-2: #2b2c30; --panel-3: #38393e;
+  --ink: #f7f5f0; --muted: #b3b0a8; --line: #d7b8752c; --line-strong: #d7b87555;
+  --accent: #d8b56d; --accent-ink: #211a0e;
+  --primary: #d8b56d; --primary-soft: #d8b56d1f;
+  --field-bg: #1d1e21; --hover: #ffffff0e;
+  --topbar: #1d1e21; --sidebar: #1d1e21;
+  --green: #7fce9b; --green-soft: #1f2f24;
+  --red: #f07867; --red-soft: #33201c;
+  --amber: #e5c07b; --amber-soft: #302713;
+  --shadow: 0 18px 48px #00000099;
+  color-scheme: dark;
+}
+
+/* ---------- shared skin over the app's markup ---------------------- */
+html[data-theme] body {
+  background: var(--bg);
+  color: var(--ink);
+  background-image: radial-gradient(ellipse at 80% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 40%);
+  background-attachment: fixed;
+}
+html[data-theme] .topbar { background: var(--topbar); border-bottom: 1px solid var(--line); color: #fff; }
+html[data-theme] .topbar .top-brand .brand-mark,
+html[data-theme] .brand-mark { background: var(--accent); color: var(--accent-ink); }
+html[data-theme] .top-user { color: #e8f0f6; }
+html[data-theme] .user-avatar { background: #ffffff24; color: #fff; }
+html[data-theme] .role-chip { border-color: #ffffff40; color: #deebfa; }
+html[data-theme] .logout-btn { background: #ffffff16; color: #fff; border: 1px solid #ffffff26; }
+html[data-theme] .mobile-menu { background: #ffffff16; color: #fff; }
+html[data-theme] .look-select {
+  border: 1px solid #ffffff40; background: #ffffff16; color: #fff;
+  padding: 7px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; max-width: 150px;
+}
+
+html[data-theme] .sidebar { background: var(--sidebar); border-left: 1px solid var(--line); }
+html[data-theme] .nav-label { color: var(--muted); }
+html[data-theme] .nav-btn { color: var(--muted); }
+html[data-theme] .nav-btn:hover { background: var(--hover); color: var(--ink); }
+html[data-theme] .nav-btn.active {
+  background: var(--panel-3); color: var(--ink); font-weight: 700;
+  box-shadow: inset -3px 0 var(--accent);
+}
+
+html[data-theme] .panel,
+html[data-theme] .stat-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+html[data-theme] .stat-icon { background: var(--panel-3); color: var(--accent); }
+html[data-theme] .stat-value { color: var(--ink); }
+html[data-theme] .panel-head h2, html[data-theme] .page-head h1 { color: var(--ink); }
+html[data-theme] .muted, html[data-theme] .small.muted, html[data-theme] .stat-foot, html[data-theme] .stat-top { color: var(--muted); }
+
+html[data-theme] .data-table th { background: var(--surface-2); color: var(--muted); border-bottom: 1px solid var(--line); }
+html[data-theme] .data-table td { border-bottom: 1px solid var(--line); color: var(--ink); }
+html[data-theme] .data-table tbody tr:hover { background: var(--hover); }
+html[data-theme] .table-wrap { border-color: var(--line); }
+html[data-theme] .money { color: var(--ink); }
+
+html[data-theme] .field input,
+html[data-theme] .field select,
+html[data-theme] .field textarea,
+html[data-theme] .search-input,
+html[data-theme] .add-bulk textarea,
+html[data-theme] .attendance-row select,
+html[data-theme] .attendance-row input,
+html[data-theme] .modal input,
+html[data-theme] .modal select,
+html[data-theme] .modal textarea,
+html[data-theme] .check-row,
+html[data-theme] input[type="date"],
+html[data-theme] input[type="time"],
+html[data-theme] input[type="number"],
+html[data-theme] input[type="text"] {
+  background: var(--field-bg);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+}
+html[data-theme] .field input::placeholder, html[data-theme] .search-input::placeholder { color: var(--muted); opacity: .8; }
+html[data-theme] .field input:focus,
+html[data-theme] .field select:focus,
+html[data-theme] .field textarea:focus,
+html[data-theme] .search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+html[data-theme] .field label, html[data-theme] .field-label { color: var(--muted); }
+html[data-theme] select option { background: var(--surface); color: var(--ink); }
+
+html[data-theme] .btn-primary { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+html[data-theme] .btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); }
+html[data-theme] .btn-secondary { background: var(--panel-3); color: var(--ink); border: 1px solid var(--line); }
+html[data-theme] .btn-secondary:hover { background: var(--hover); }
+html[data-theme] .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--line-strong); }
+html[data-theme] .btn-ghost:hover { color: var(--ink); }
+html[data-theme] .btn-danger { background: var(--red-soft); color: var(--red); }
+html[data-theme] .link-btn { color: var(--accent); }
+html[data-theme] .danger-link { color: var(--red); }
+html[data-theme] .btn:disabled, html[data-theme] .btn[disabled], html[data-theme] button:disabled { opacity: .45; filter: grayscale(.35); cursor: not-allowed; }
+
+html[data-theme] .badge-green { background: var(--green-soft); color: var(--green); }
+html[data-theme] .badge-red { background: var(--red-soft); color: var(--red); }
+html[data-theme] .badge-amber { background: var(--amber-soft); color: var(--amber); }
+html[data-theme] .badge-blue { background: var(--primary-soft); color: var(--accent); }
+html[data-theme] .badge-gray { background: var(--panel-3); color: var(--muted); }
+html[data-theme] .attendance-row .last-session { background: var(--amber-soft); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); }
+html[data-theme] .pill-tabs button { background: var(--panel-3); color: var(--muted); }
+html[data-theme] .pill-tabs button.active { background: var(--accent); color: var(--accent-ink); }
+
+html[data-theme] .ses-row { background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); }
+html[data-theme] .ses-row:hover { background: var(--hover); }
+html[data-theme] .ses-chip.ses-closed { background: var(--green-soft); color: var(--green); }
+html[data-theme] .ses-chip.ses-partial { background: var(--amber-soft); color: var(--amber); }
+html[data-theme] .ses-chip.ses-empty { background: var(--panel-3); color: var(--muted); }
+html[data-theme] .ses-chip.ses-open { background: var(--primary-soft); color: var(--accent); }
+html[data-theme] .ses-bar { background: var(--panel-3); }
+html[data-theme] .ses-bar span { background: var(--accent); }
+html[data-theme] .ses-alert { background: var(--amber-soft); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent); }
+html[data-theme] .ses-done { background: var(--green-soft); color: var(--green); border: 1px solid color-mix(in srgb, var(--green) 40%, transparent); }
+
+html[data-theme] .lead-stat, html[data-theme] .lead-form, html[data-theme] .lead-chip,
+html[data-theme] .lead-status, html[data-theme] .ren-row, html[data-theme] .cmp-row,
+html[data-theme] .add-row, html[data-theme] .tv-link-box {
+  background: var(--surface-2); border-color: var(--line); color: var(--ink);
+}
+html[data-theme] .lead-stat-warn, html[data-theme] .lead-status.lead-contacted { background: var(--amber-soft); color: var(--amber); }
+html[data-theme] .lead-stat-ok, html[data-theme] .lead-status.lead-enrolled { background: var(--green-soft); color: var(--green); }
+html[data-theme] .cmp-row td { border-color: var(--line); }
+
+html[data-theme] .unpaid-btn { background: var(--panel-3); border: 1px solid var(--line); color: var(--ink); }
+html[data-theme] .unpaid-btn.is-on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+html[data-theme] .unpaid-btn.is-on .unpaid-count, html[data-theme] .unpaid-btn.is-on .unpaid-total { color: var(--accent-ink); }
+
+html[data-theme] .modal-backdrop { background: #000000a8; }
+html[data-theme] .modal, html[data-theme] .add-students-dialog .modal-foot { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+html[data-theme] .toast { background: var(--panel-3); color: var(--ink); box-shadow: var(--shadow); }
+html[data-theme] .toast.error { background: var(--red-soft); color: var(--red); }
+html[data-theme] .audit-line { border-color: var(--line); }
+html[data-theme] .divider { background: var(--line); }
+html[data-theme] .notice { background: var(--primary-soft); color: var(--ink); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+html[data-theme] .day-chip { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+html[data-theme] .check-row { color: var(--ink); }
+html[data-theme] .empty, html[data-theme] .loading { color: var(--muted); }
+html[data-theme] .login-visual { background: linear-gradient(160deg, var(--surface), var(--bg)); color: var(--ink); }
+html[data-theme] .login-visual p { color: var(--muted); }
+html[data-theme] .login-panel, html[data-theme] .login-card { background: var(--surface); color: var(--ink); }
+html[data-theme] .login-card h2 { color: var(--ink); }
+html[data-theme] .boot-splash { background: var(--bg); color: var(--muted); }
+
+/* ---------- motion: the mockup's timings --------------------------- */
+@keyframes lookPageIn { from { opacity: 0; transform: translateY(14px) scale(.995); filter: blur(3px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes lookPageOut { from { opacity: 1; transform: none; filter: blur(0); } to { opacity: 0; transform: translateY(-8px); filter: blur(2px); } }
+#main.look-entering { animation: lookPageIn .38s cubic-bezier(.2,.75,.25,1) both; }
+#main.look-leaving { animation: lookPageOut .18s ease both; pointer-events: none; }
+html[data-theme] .panel, html[data-theme] .stat-card, html[data-theme] .ses-row,
+html[data-theme] .data-table tbody tr, html[data-theme] .nav-btn, html[data-theme] .btn {
+  transition: background-color .22s ease, border-color .22s ease, color .22s ease, box-shadow .22s ease, transform .22s cubic-bezier(.2,.7,.2,1);
+}
+html.look-changing, html.look-changing body { transition: background-color .26s ease, color .26s ease; }
+html[data-theme] .panel:hover { border-color: color-mix(in srgb, var(--accent) 26%, var(--line)); }
+html[data-theme] .btn-primary:active { transform: scale(.975); }
+@media (prefers-reduced-motion: reduce) {
+  #main.look-entering, #main.look-leaving { animation: none !important; }
+  html.look-changing, html.look-changing body { transition: none !important; }
+  html[data-theme] .panel, html[data-theme] .stat-card, html[data-theme] .ses-row, html[data-theme] .nav-btn, html[data-theme] .btn { transition: none !important; }
+}
+
+/* ---------- print always light ------------------------------------- */
+@media print {
+  html[data-theme] {
+    --bg: #ffffff; --surface: #ffffff; --surface-2: #f7f9fc; --panel-3: #eef1f5;
+    --ink: #172b43; --muted: #718198; --line: #e2e9f1; --line-strong: #d9e2ed;
+    --accent: #1763a6; --accent-ink: #ffffff; --primary: #1763a6; --primary-soft: #e8f2fb;
+    --field-bg: #ffffff; --hover: #f7f9fc; --topbar: #ffffff; --sidebar: #ffffff;
+    --green: #16845d; --green-soft: #e7f6ef; --red: #c53c4b; --red-soft: #fff0f1;
+    --amber: #a66b08; --amber-soft: #fff5df; --shadow: none;
+    color-scheme: light;
+  }
+  html[data-theme] body { background: #fff !important; color: #172b43 !important; background-image: none !important; }
+  html[data-theme] .panel, html[data-theme] .stat-card, html[data-theme] .ses-row { box-shadow: none !important; background: #fff !important; }
+  html[data-theme] .data-table th { background: #f7f9fc !important; color: #718198 !important; }
+  html[data-theme] .btn-primary { background: #1763a6 !important; color: #fff !important; }
+  html[data-theme] .topbar, html[data-theme] .sidebar, html[data-theme] .look-select { display: none !important; }
+}

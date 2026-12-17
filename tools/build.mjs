@@ -367,7 +367,7 @@ must(cssParts.length >= 1, 'style block');
 must(jsParts.length >= 3, 'script blocks');
 
 const EXTRA_CSS = fs.readFileSync('/downloads/center-system/tools/extra.css', 'utf8');
-const THEME_CSS = fs.readFileSync('/downloads/center-system/tools/theme-carbon.css', 'utf8');
+const THEME_CSS = fs.readFileSync('/downloads/center-system/tools/theme-looks.css', 'utf8');
 let cssOut = cssParts.join('\n') + '\n' + EXTRA_CSS + '\n' + THEME_CSS;
 // the Arabic webfonts are base64 inside the CSS: pull them into stable files so
 // they are downloaded once and cached forever instead of with every build
