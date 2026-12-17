@@ -661,6 +661,27 @@ function createEngine(DB, sessionId, hooks) {
     return kids;
   }
 
+  function sessionDatesBefore(sessions, day) {
+    return Object.keys(sessions || {})
+      .filter((d) => String(d).slice(0, 10) < String(day))
+      .sort()
+      .slice(-8)
+      .reverse();
+  }
+  function absenceHistory(sessions, history, studentId) {
+    let last = null;
+    let streak = 0;
+    let counting = true;
+    for (const d of history) {
+      const row = (sessions[d] || []).find((r) => r.student_id === studentId);
+      const st = row ? String(row.status || '') : '';
+      const away = st === 'absent' || st === 'excused';
+      if (away && !last) last = { date: d, status: st };
+      if (counting && away) streak += 1;
+      else counting = false;
+    }
+    return { last: last, streak: streak };
+  }
   function attendanceRowsFor(groupId, date) {
     const g = groupById(groupId);
     const sessions = DB.sessions[groupId] || {};
@@ -671,12 +692,14 @@ function createEngine(DB, sessionId, hooks) {
     });
     const day = String(date || DB.today).slice(0, 10);
     const days = daysOf(g);
+    const history = sessionDatesBefore(sessions, day);
     const mark = (row) => {
       const b = blocks[row.student_id] || null;
       const out = !!(b && b.exhausted);
       return Object.assign(row, { outside_block: out, block: out ? b : null,
         block_bought: b ? b.bought : null,
-        sub_note: out ? null : lastOfMonthNote(b, days, day, !!(row && row.status)) });
+        sub_note: out ? null : lastOfMonthNote(b, days, day, !!(row && row.status)),
+        abs: absenceHistory(sessions, history, row.student_id) });
     };
     if (sessions[date]) return clone(sessions[date]).map(mark);
     return DB.enrollments.filter((e) => e.group_id === groupId && e.status === 'active').map((e) => {

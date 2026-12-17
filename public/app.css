@@ -696,6 +696,11 @@ html.gv-open{overflow:hidden}
 @keyframes attPulse{0%,100%{opacity:.35}50%{opacity:1}}
 @media (max-width:520px){.att-sync{flex-wrap:wrap;font-size:13.5px}.att-sync .btn{width:100%}}
 
+/* ---- attendance: the student's last absences, right where they are recorded ---- */
+.att-abs{display:block;margin-top:4px;font-size:12.5px;line-height:1.4}
+.badge.att-abs{display:inline-block;margin-top:5px;width:auto}
+@media (max-width:520px){.att-abs{font-size:12px}}
+
 /* ============================================================
    Looks for the centre system.
    Five themes, each a full palette over the same markup: the light theme the
