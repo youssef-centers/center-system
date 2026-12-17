@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'looks-2026-12-17';
+const BUILD = 'secure-2026-12-17';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -262,13 +262,33 @@ function makeHooks(ctx) {
   };
 }
 
-// Login throttling: after MAX_FAILS bad passwords inside WINDOW_MS the key is locked.
+/* Login throttling.
+   The address comes from the LAST hop of X-Forwarded-For: that is the address
+   the platform's own proxy appends. Everything before it is whatever the client
+   chose to send, so it can never be trusted.
+   A hard lock only ever applies to one username from one address. That way a
+   correct password from anywhere else still gets in, and one user's bad typing
+   never blocks a different user who happens to share the address (mobile NAT).
+   Failures also add a short delay to the attempt itself, counted per username
+   and per address: it slows guessing down without locking anybody out. */
 const MAX_FAILS = 8;
 const WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
+const SOFT_USER_FROM = 4;
+const SOFT_IP_FROM = 10;
+const SOFT_MAX_MS = 2500;
 const loginAttempts = new Map();
-const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+const softUser = new Map();
+const softIp = new Map();
+
+function clientIp(req) {
+  const hops = String(req.headers['x-forwarded-for'] || '')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  return hops.length ? hops[hops.length - 1] : (req.socket.remoteAddress || 'unknown');
+}
 const throttleKey = (req, username) => `${String(username || '').toLowerCase()}|${clientIp(req)}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 function lockedFor(key) {
   const e = loginAttempts.get(key);
   if (!e || !e.lockedUntil) return 0;
@@ -276,12 +296,43 @@ function lockedFor(key) {
   if (left <= 0) { loginAttempts.delete(key); return 0; }
   return Math.ceil(left / 60000);
 }
-function noteFailure(key) {
+
+function bumpCount(map, key) {
+  const now = Date.now();
+  let e = map.get(key);
+  if (!e || now - e.firstAt > WINDOW_MS) { e = { count: 0, firstAt: now }; map.set(key, e); }
+  e.count += 1;
+  if (map.size > 5000) {
+    for (const [k, v] of map) if (now - v.firstAt > WINDOW_MS) map.delete(k);
+  }
+  return e.count;
+}
+function countOf(map, key) {
+  const e = map.get(key);
+  if (!e) return 0;
+  if (Date.now() - e.firstAt > WINDOW_MS) { map.delete(key); return 0; }
+  return e.count;
+}
+
+// How long this attempt waits before the password is even checked.
+function softDelayMs(req, username) {
+  const byUser = countOf(softUser, String(username || '').toLowerCase());
+  const byIp = countOf(softIp, clientIp(req));
+  const userMs = byUser >= SOFT_USER_FROM ? 250 * (byUser - SOFT_USER_FROM + 1) : 0;
+  const ipMs = byIp >= SOFT_IP_FROM ? 150 * (byIp - SOFT_IP_FROM + 1) : 0;
+  return Math.min(SOFT_MAX_MS, Math.max(userMs, ipMs));
+}
+
+function noteFailure(key, req, username) {
   const now = Date.now();
   let e = loginAttempts.get(key);
   if (!e || now - e.firstAt > WINDOW_MS) { e = { count: 0, firstAt: now, lockedUntil: 0 }; loginAttempts.set(key, e); }
   e.count += 1;
   if (e.count >= MAX_FAILS) e.lockedUntil = now + LOCK_MS;
+  if (req) {
+    bumpCount(softUser, String(username || '').toLowerCase());
+    bumpCount(softIp, clientIp(req));
+  }
   return e;
 }
 const clearFailures = (key) => loginAttempts.delete(key);
@@ -346,6 +397,8 @@ async function handleAuth(req, res, url, body, method) {
     if (wait > 0) {
       return sendJson(res, 429, { error: `محاولات دخول كتير غلط. جرّب تاني بعد ${wait} دقيقة.` });
     }
+    const pause = softDelayMs(req, username);
+    if (pause > 0) await sleep(pause);
     let centerId = null;
     if (code) {
       const c = await store.getCenterByCode(code);
@@ -354,7 +407,7 @@ async function handleAuth(req, res, url, body, method) {
     } else {
       const l = await store.getLogin(username.toLowerCase());
       if (!l) {
-        noteFailure(tkey);
+        noteFailure(tkey, req, username);
         return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
       }
       centerId = l.center_id;
@@ -363,7 +416,7 @@ async function handleAuth(req, res, url, body, method) {
     if (!center) return sendJson(res, 400, { error: 'السنتر غير موجود.' });
     const user = (center.data.users || []).find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
     if (!user || !verifyPassword(password, user.password_hash)) {
-      const e = noteFailure(tkey);
+      const e = noteFailure(tkey, req, username);
       const left = e.lockedUntil ? Math.ceil((e.lockedUntil - Date.now()) / 60000) : 0;
       const hint = left > 0 ? ` اتقفل الحساب مؤقتًا ${left} دقيقة بعد محاولات كتير.` : '';
       return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' + hint });
@@ -372,6 +425,7 @@ async function handleAuth(req, res, url, body, method) {
     const plan = planState(await store.getPlan(centerId));
     if (plan.expired) return sendJson(res, 403, { error: planMessage(plan), plan_expired: true, plan });
     clearFailures(tkey);
+    softUser.delete(username.toLowerCase());
     await startSession(res, req, centerId, user.id);
     return sendJson(res, 200, { user: publicUser(user), center: centerPublic(center.data), csrf_token: newSessionToken() });
   }
@@ -462,6 +516,12 @@ async function handleApi(req, res, url) {
   const doc = center.data;
   const user = (doc.users || []).find((u) => u.id === session.user_id);
   if (!user) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
+  // a disabled account loses its session at once, not when the cookie expires
+  if (user.active === 0) {
+    await store.deleteSession(token);
+    res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
+    return sendJson(res, 401, { error: 'هذا الحساب معطّل. راجع مدير السنتر.', disabled: true });
+  }
 
   // an expired plan stops the whole centre from working; nothing is deleted
   if (p !== '/api/auth/logout') {
@@ -1434,6 +1494,11 @@ async function handleApi(req, res, url) {
       for (const uid of new Set(ctx.passwordChanged)) {
         await store.deleteSessionsForUser(uid, uid === session.user_id ? session.token : null);
       }
+      // disabling a user ends their open sessions immediately
+      const statusHit = /^\/api\/users\/([^/]+)\/status$/.exec(p);
+      if (statusHit && String(url.searchParams.get('active')) === '0') {
+        await store.deleteSessionsForUser(statusHit[1], statusHit[1] === session.user_id ? session.token : null);
+      }
       try {
         await enqueueForChange({ p, method, body, result, doc, centerId: center.id });
       } catch (err) {
@@ -1482,13 +1547,24 @@ async function handleAdmin(req, res, url) {
   const state = adminAuth(req);
 
   if (url.pathname === '/admin/login' && req.method === 'POST') {
+    const adminKey = 'admin|' + clientIp(req);
+    const held = lockedFor(adminKey);
+    if (held > 0) {
+      res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end('<meta charset="utf-8"><p dir="rtl" style="font:18px sans-serif;padding:40px;text-align:center">محاولات دخول كتير. جرّب تاني بعد ' + held + ' دقيقة.</p>');
+    }
+    const pause = softDelayMs(req, 'admin');
+    if (pause > 0) await sleep(pause);
     const body = await readForm(req);
     const ok = String(body.username || '') === (process.env.PLATFORM_ADMIN_USER || '')
       && String(body.password || '') === (process.env.PLATFORM_ADMIN_PASSWORD || '');
     if (ok) {
+      clearFailures(adminKey);
+      softUser.delete('admin');
       res.writeHead(302, { 'Set-Cookie': `sc_admin=${adminCookieValue()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`, Location: '/admin' });
       return res.end();
     }
+    noteFailure(adminKey, req, 'admin');
     res.writeHead(302, { Location: '/admin' });
     return res.end();
   }
@@ -2060,6 +2136,30 @@ async function waTick() {
 
 const server = http.createServer(async (req, res) => {
   try {
+    // Headers every response carries. script-src stays 'self' on purpose: the
+    // app ships no inline script, so allowing inline would only weaken it.
+    // style-src needs 'unsafe-inline': the app sets ~100 style attributes and
+    // the report card, the statement and the TV screens are standalone pages
+    // with a <style> block. img/manifest allow data: for the icons and the
+    // manifest the app rebuilds when a centre sets a logo or colour.
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'self'",
+      "form-action 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "manifest-src 'self' data:",
+      "media-src 'self' data: blob:",
+      "connect-src 'self'",
+    ].join('; '));
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return await handleAdmin(req, res, url);

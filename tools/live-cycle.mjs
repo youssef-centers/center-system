@@ -2,10 +2,14 @@
 // report link, then (with --cycle) lapse it, prove the login is blocked, prove the
 // data survived, extend it, prove it opens again, and delete it.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 
 const BASE = process.env.LIVE_BASE || 'https://center-system-r1ck.onrender.com';
 const STATE = '/tmp/live-centre.json';
 const STAMP = Date.now().toString(36).slice(-5);
+// The throwaway centre's passwords are generated per run: no fixed password
+// belongs in the repository, not even for a demo account.
+const PW = randomBytes(12).toString('base64url') + '!7aZ';
 
 function client() {
   let cookie = '';
@@ -48,13 +52,13 @@ if (mode === 'seed') {
   const owner = 'demo_' + STAMP;
   const reg = await A('/api/auth/register-center', {
     method: 'POST',
-    body: { center_name: 'دحيح', owner_name: 'تجربة', username: owner, password: 'Demo!pass2026' },
+    body: { center_name: 'دحيح', owner_name: 'تجربة', username: owner, password: PW },
   });
   if (reg.status !== 200) { console.error('register failed', reg); process.exit(1); }
   const code = reg.data.center.center_code;
   const centerId = reg.data.center.id;
 
-  const teacher = await A('/api/users', { method: 'POST', body: { name: 'مستر حسام عبد الفتاح', username: 'hossam_' + STAMP, role: 'teacher', password: 'teacher1234', subject: 'كيمياء' } });
+  const teacher = await A('/api/users', { method: 'POST', body: { name: 'مستر حسام عبد الفتاح', username: 'hossam_' + STAMP, role: 'teacher', password: PW + 't', subject: 'كيمياء' } });
   const g1 = await A('/api/groups', { method: 'POST', body: { name: 'كيمياء السبت - ثالثة ثانوي', teacher_id: teacher.data.id, weekdays: ['السبت'], starts_at: '16:00', ends_at: '18:00', default_fee: 600, center_percent: 30 } });
   const g2 = await A('/api/groups', { method: 'POST', body: { name: 'فيزياء الأحد - ثالثة ثانوي', teacher_id: teacher.data.id, weekdays: ['الأحد'], starts_at: '18:00', ends_at: '20:00', default_fee: 500, center_percent: 30 } });
 
@@ -98,7 +102,7 @@ if (mode === 'seed') {
 
   const link = await A('/api/report-link', { method: 'POST', body: { student_id: made[0].id } });
 
-  const state = { base: BASE, centerId, code, owner, student: made[0].name, studentId: made[0].id, reportUrl: link.data.url, createdAt: new Date().toISOString() };
+  const state = { base: BASE, centerId, code, owner, student: made[0].name, studentId: made[0].id, pw: PW, reportUrl: link.data.url, createdAt: new Date().toISOString() };
   writeFileSync(STATE, JSON.stringify(state, null, 1));
   console.log(JSON.stringify(state, null, 1));
   console.log('admin page:', (await adminPage()).status);
@@ -112,7 +116,7 @@ if (mode === 'seed') {
   out.expire = await adminPost('/admin/plan', `center_id=${encodeURIComponent(st.centerId)}&duration=expire`);
 
   const fresh = client();
-  const blocked = await fresh('/api/auth/login', { method: 'POST', body: { username: st.owner, password: 'Demo!pass2026', center_code: st.code } });
+  const blocked = await fresh('/api/auth/login', { method: 'POST', body: { username: st.owner, password: st.pw, center_code: st.code } });
   out.blockedStatus = blocked.status;
   out.blockedMessage = blocked.data && blocked.data.error;
   out.blockedFlag = blocked.data && blocked.data.plan_expired;
@@ -123,7 +127,7 @@ if (mode === 'seed') {
   out.extend = await adminPost('/admin/plan', `center_id=${encodeURIComponent(st.centerId)}&duration=30`);
 
   const back = client();
-  const relogin = await back('/api/auth/login', { method: 'POST', body: { username: st.owner, password: 'Demo!pass2026', center_code: st.code } });
+  const relogin = await back('/api/auth/login', { method: 'POST', body: { username: st.owner, password: st.pw, center_code: st.code } });
   out.reloginStatus = relogin.status;
   const students = await back('/api/students');
   out.studentsAfter = Array.isArray(students.data) ? students.data.length : students.data;
