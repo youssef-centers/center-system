@@ -49,8 +49,12 @@ function logoBlock(m, size, radius) {
 
 function actions(design) {
   // One design is the product now; the others stay reachable behind ?design= for us,
-  // but a parent opening the link should not be handed a design switcher.
-  return '';
+  // but a parent opening the link should not be handed a design switcher. There is
+  // no print button: a parent reads the card on a phone. Copying the link is for
+  // the centre, and it is wired from /page-actions.js so it works under the CSP.
+  return `<div class="actions no-print">
+    <button class="btn ghost" type="button" data-copy>نسخ اللينك</button>
+  </div>`;
 }
 
 const baseActionsCss = `
@@ -163,7 +167,7 @@ ${actions('a')}
 
   <footer><span>صادر في ${esc(arDate(String(m.issuedAt).slice(0, 10)))}</span><span>أي تعديل على هذه الشهادة لاغٍ</span></footer>
 </div></div></div>
-</body></html>`;
+</body><script src="/page-actions.js" defer></script></html>`;
 }
 
 /* =====================================================================
@@ -263,7 +267,7 @@ ${actions('b')}
 
   <footer><span>${esc(m.center.name)}${m.center.phone ? ` · <span dir="ltr">${esc(m.center.phone)}</span>` : ''}</span><span>${esc(arDate(String(m.issuedAt).slice(0, 10)))}</span></footer>
 </div>
-</body></html>`;
+</body><script src="/page-actions.js" defer></script></html>`;
 }
 
 /* =====================================================================
@@ -379,7 +383,7 @@ ${actions('c')}
     </div>
   </div>
 </div>
-</body></html>`;
+</body><script src="/page-actions.js" defer></script></html>`;
 }
 
 export const DESIGNS = { a: renderCertificate, b: renderMinimal, c: renderBranded };

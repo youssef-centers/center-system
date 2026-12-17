@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-17f';
+const BUILD = 'secure-2026-12-17g';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
