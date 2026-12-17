@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-17c';
+const BUILD = 'secure-2026-12-17d';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -287,11 +287,15 @@ const isInternalIp = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\
 function clientIp(req) {
   const hops = String(req.headers['x-forwarded-for'] || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
-  // The platform's edge replaces whatever X-Forwarded-For the client sent (a
-  // spoofed value never reaches the app: checked on the live service) and puts
-  // its own internal hops last, so the caller is the first public address here.
-  const pub = hops.find((h) => !isInternalIp(h));
-  return pub || req.socket.remoteAddress || 'unknown';
+  // Checked against the live service: whatever the client puts in
+  // X-Forwarded-For survives at the FRONT of the chain, and the platform appends
+  // the address it actually saw, then its CDN edge, then its own internal hop:
+  //   [client-typed..., real caller, cdn edge, 10.x]
+  // So the caller is the entry just before the edge, and anything the client
+  // typed is ignored no matter how many values it sends.
+  const tail = hops.filter((h) => !isInternalIp(h));
+  if (!tail.length) return req.socket.remoteAddress || 'unknown';
+  return tail.length >= 2 ? tail[tail.length - 2] : tail[0];
 }
 const throttleKey = (req, username) => `${String(username || '').toLowerCase()}|${clientIp(req)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2170,7 +2174,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return await handleAdmin(req, res, url);
-    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store, build: BUILD, ip: clientIp(req), xff: String(req.headers['x-forwarded-for'] || ''), inst: process.env.RENDER_INSTANCE_ID || '', fail_ip: countOf(softIp, clientIp(req)), fail_all: softIp.size });
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store, build: BUILD });
     if (url.pathname === '/manifest.webmanifest') return await serveManifest(req, res);
     if (url.pathname.startsWith('/r/')) return await serveReport(req, res, url);
     if (url.pathname.startsWith('/s/')) return await serveStatement(req, res, url);
