@@ -10,13 +10,21 @@
     const sb = sidebar();
     const open = narrow() && !!sb && sb.classList.contains('open');
     let bd = document.querySelector('.nav-backdrop');
-    if (!open) { if (bd) bd.remove(); return; }
+    if (!open) {
+      // fade the dim away instead of yanking it, then drop it
+      if (bd && !bd.classList.contains('closing')) {
+        bd.classList.add('closing');
+        window.setTimeout(function () { if (bd.parentNode) bd.remove(); }, 190);
+      }
+      return;
+    }
     if (!bd) {
       bd = document.createElement('div');
       bd.className = 'nav-backdrop';
       bd.setAttribute('aria-hidden', 'true');
       bd.addEventListener('click', close);
-      document.body.appendChild(bd);
+      document.body.appendChild(bd);} else {
+      bd.classList.remove('closing');
     }
   }
 

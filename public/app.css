@@ -550,8 +550,8 @@ html{overflow-x:clip}
     overflow:hidden !important;
   }
   .sidebar{display:none}
-  .sidebar.open{display:flex;animation:drawerIn .26s cubic-bezier(.2,.75,.25,1) both}
-  .sidebar.closing{display:flex;animation:drawerOut .2s ease both}
+  .sidebar.open{display:flex;animation:drawerIn .28s cubic-bezier(.22,.8,.28,1) both}
+  .sidebar.closing{display:flex;animation:drawerOut .22s cubic-bezier(.4,0,.7,.35) both}
   .drawer-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding:calc(env(safe-area-inset-top,0px) + 12px) 2px 10px;border-bottom:1px solid var(--line)}
   .drawer-head .nav-label{padding:0;font-size:12px}
   .drawer-close{width:34px;height:34px;flex:none;border-radius:10px;background:var(--primary-soft,#eef3f9);color:var(--primary,#1763a6);display:grid;place-items:center;font-size:15px;line-height:1;border:0;cursor:pointer}
@@ -564,12 +564,36 @@ html{overflow-x:clip}
   .drawer-head{display:block}
   .drawer-close,.drawer-ver{display:none}
 }
-@keyframes drawerIn{from{transform:translateX(24px);opacity:0}to{transform:translateX(0);opacity:1}}
-@keyframes drawerOut{from{transform:translateX(0);opacity:1}to{transform:translateX(24px);opacity:0}}
-.nav-backdrop{animation:backdropIn .22s ease both}
+/* the drawer comes in from the edge it lives on, the page dims behind it, and the
+   items follow one after another so the movement reads as movement, not a jump */
+@keyframes drawerIn{from{transform:translateX(100%);opacity:.4}60%{opacity:1}to{transform:translateX(0);opacity:1}}
+@keyframes drawerOut{from{transform:translateX(0);opacity:1}to{transform:translateX(100%);opacity:.15}}
+@keyframes navItemIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
 @keyframes backdropIn{from{opacity:0}to{opacity:1}}
+@keyframes backdropOut{from{opacity:1}to{opacity:0}}
+.nav-backdrop{animation:backdropIn .24s ease both}
+.nav-backdrop.closing{animation:backdropOut .18s ease both;pointer-events:none}
+@media(max-width:760px){
+  .sidebar.open .nav-list .nav-btn{animation:navItemIn .3s cubic-bezier(.22,.8,.28,1) both}
+  .sidebar.open .nav-list .nav-btn:nth-child(1){animation-delay:0.048s}
+  .sidebar.open .nav-list .nav-btn:nth-child(2){animation-delay:0.066s}
+  .sidebar.open .nav-list .nav-btn:nth-child(3){animation-delay:0.084s}
+  .sidebar.open .nav-list .nav-btn:nth-child(4){animation-delay:0.102s}
+  .sidebar.open .nav-list .nav-btn:nth-child(5){animation-delay:0.120s}
+  .sidebar.open .nav-list .nav-btn:nth-child(6){animation-delay:0.138s}
+  .sidebar.open .nav-list .nav-btn:nth-child(7){animation-delay:0.156s}
+  .sidebar.open .nav-list .nav-btn:nth-child(8){animation-delay:0.174s}
+  .sidebar.open .nav-list .nav-btn:nth-child(9){animation-delay:0.192s}
+  .sidebar.open .nav-list .nav-btn:nth-child(10){animation-delay:0.210s}
+  .sidebar.open .nav-list .nav-btn:nth-child(11){animation-delay:0.228s}
+  .sidebar.open .nav-list .nav-btn:nth-child(12){animation-delay:0.246s}
+  .sidebar.open .nav-list .nav-btn:nth-child(13){animation-delay:0.264s}
+  .sidebar.open .nav-list .nav-btn:nth-child(14){animation-delay:0.282s}
+  .sidebar.open .nav-list .nav-btn:nth-child(15){animation-delay:0.300s}
+  .sidebar.open .nav-list .nav-btn:nth-child(16){animation-delay:0.318s}
+}
 @media(prefers-reduced-motion:reduce){
-  .sidebar.open,.sidebar.closing,.nav-backdrop{animation:none !important}
+  .sidebar.open,.sidebar.closing,.nav-backdrop,.sidebar.open .nav-list .nav-btn{animation:none !important}
 }
 
 /* ============================================================
