@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'ui-2026-12-17y';
+const BUILD = 'ui-2026-12-17z';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -695,6 +695,135 @@ async function handleApi(req, res, url) {
     // rows = what needs attention now; all = every active subscription with its
     // own remaining count, so a screen can show a student's balance on demand.
     return sendJson(res, 200, { date: today, days, rows: dueRows, all: rows, count: dueRows.length, watched: rows.length });
+  }
+
+  /* ---- one group in full: its students and where each of them stands on money ---- */
+  if (p.startsWith('/api/group-overview/') && method === 'GET') {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض المجموعة.' });
+    const gid = decodeURIComponent(p.slice('/api/group-overview/'.length));
+    const g = (doc.groups || []).find((x) => x.id === gid);
+    if (!g) return sendJson(res, 404, { error: 'المجموعة غير موجودة.' });
+    if (user.role === 'teacher' && g.teacher_id !== user.id) return sendJson(res, 403, { error: 'هذه المجموعة ليست مسندة إليك.' });
+
+    const today = todayISO();
+    const month = String(today).slice(0, 7);
+    const dayDiff = (a, b) => Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000);
+    const money = (n) => Number(n || 0);
+    const paidByInv = {};
+    (doc.payments || []).forEach((pay) => {
+      if (pay.voided_at) return;
+      paidByInv[pay.invoice_id] = (paidByInv[pay.invoice_id] || 0) + money(pay.amount);
+    });
+    const lastPay = {};
+    (doc.payments || []).forEach((pay) => {
+      if (pay.voided_at || !pay.invoice_id) return;
+      const d = String(pay.paid_at || pay.created_at || '').slice(0, 10);
+      if (!d) return;
+      if (!lastPay[pay.invoice_id] || d > lastPay[pay.invoice_id]) lastPay[pay.invoice_id] = d;
+    });
+
+    const enrollments = (doc.enrollments || []).filter((e) => e.group_id === gid && e.status !== 'dropped');
+    const rows = enrollments.map((en) => {
+      const st = (doc.students || []).find((x) => x.id === en.student_id) || {};
+      const invoices = (doc.invoices || []).filter((i) => !i.voided_at && i.student_id === en.student_id
+        && (i.group_name === g.name || i.enrollment_id === en.enrollment_id));
+      const withBalance = invoices.map((i) => {
+        const paid = i.paid != null ? money(i.paid) : (paidByInv[i.id] || 0);
+        return { inv: i, paid, balance: Math.max(0, money(i.amount) - paid), paid_at: lastPay[i.id] || (i.paid_at ? String(i.paid_at).slice(0, 10) : '') };
+      });
+      const open = withBalance.filter((x) => x.balance > 0).sort((a, b) => String(a.inv.due_date || '').localeCompare(String(b.inv.due_date || '')));
+      const settled = withBalance.filter((x) => x.balance <= 0).sort((a, b) => String(b.paid_at || '').localeCompare(String(a.paid_at || '')));
+      const openTotal = open.reduce((a, x) => a + x.balance, 0);
+
+      const att = (doc.attendanceRows || []).filter((a) => a.student_id === en.student_id && a.group_name === g.name && a.status);
+      const monthAtt = att.filter((a) => String(a.session_date).slice(0, 10).slice(0, 7) === month);
+      const present = monthAtt.filter((a) => a.status === 'present' || a.status === 'late').length;
+      const absent = monthAtt.filter((a) => a.status === 'absent').length;
+
+      const cycle = en.billing_cycle || g.billing_cycle || 'monthly';
+      let sessionsUsed = null;
+      let sessionsBought = null;
+      let remaining = null;
+      if (cycle !== 'monthly') {
+        sessionsBought = Number(en.sessions_bought || 0) || null;
+        const from = String(en.block_started_at || en.start_date || today).slice(0, 10);
+        const fromTs = en.block_started_ts || null;
+        const seen = {};
+        att.forEach((a) => {
+          const d = String(a.session_date).slice(0, 10);
+          if (d < from) return;
+          if (fromTs && a.created_at && String(a.created_at) < fromTs) return;
+          seen[d] = 1;
+        });
+        sessionsUsed = Object.keys(seen).length;
+        remaining = sessionsBought == null ? null : Math.max(0, sessionsBought - sessionsUsed);
+      }
+
+      let state = 'none';
+      let daysLate = null;
+      let daysLeft = null;
+      let period = '';
+      let amount = openTotal;
+      if (open.length) {
+        const first = open[0].inv;
+        period = first.period_label || '';
+        const due = String(first.due_date || today).slice(0, 10);
+        if (due < today) { state = 'late'; daysLate = dayDiff(due, today); }
+        else { state = 'due'; daysLeft = dayDiff(today, due); }
+      } else if (settled.length) {
+        state = 'paid';
+        period = settled[0].inv.period_label || '';
+        amount = money(settled[0].inv.amount);
+        daysLeft = null;
+      }
+
+      const label = state === 'paid'
+        ? 'مدفوع'
+        : state === 'late'
+          ? 'متأخر ' + daysLate + ' يوم'
+          : state === 'due'
+            ? 'مستحق خلال ' + daysLeft + ' يوم'
+            : 'لسه مدفعش';
+
+      return {
+        id: st.id || en.student_id, code: st.code || '', name: st.name || '',
+        guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
+        state, label, period, amount,
+        due_date: open.length ? String(open[0].inv.due_date || '').slice(0, 10) : '',
+        days_late: daysLate, days_left: daysLeft,
+        paid_at: state === 'paid' ? (settled[0].paid_at || '') : '',
+        invoices_open: open.length, invoices_paid: settled.length,
+        cycle, sessions_bought: sessionsBought, sessions_used: sessionsUsed, remaining_sessions: remaining,
+        attended_month: present, absent_month: absent,
+      };
+    }).sort((a, b) => {
+      const rank = { late: 0, due: 1, none: 2, paid: 3 };
+      const d = (rank[a.state] ?? 9) - (rank[b.state] ?? 9);
+      return d || String(a.name).localeCompare(String(b.name), 'ar');
+    });
+
+    const teacher = (doc.teachers || []).find((t) => t.id === g.teacher_id) || (doc.users || []).find((u) => u.id === g.teacher_id) || {};
+    const count = (s) => rows.filter((r) => r.state === s).length;
+    const monthPayments = (doc.payments || []).filter((pay) => !pay.voided_at
+      && String(pay.paid_at || '').slice(0, 7) === month
+      && (doc.invoices || []).some((i) => i.id === pay.invoice_id && i.group_name === g.name));
+    return sendJson(res, 200, {
+      date: today,
+      group: {
+        id: g.id, name: g.name || '', subject: g.subject || '', grade: g.grade || '',
+        teacher_name: teacher.name || '', weekdays: g.weekdays || [], days_label: g.days_label || g.weekday || '',
+        starts_at: g.starts_at || '', ends_at: g.ends_at || '', room: g.room || '',
+        default_fee: money(g.default_fee), session_fee: g.session_fee == null ? null : money(g.session_fee),
+        billing_cycle: g.billing_cycle || 'monthly', capacity: Number(g.capacity || 0), students: rows.length,
+      },
+      totals: {
+        students: rows.length, paid: count('paid'), late: count('late'), due: count('due'), none: count('none'),
+        overdue_amount: rows.reduce((a, r) => a + (r.state === 'late' ? r.amount : 0), 0),
+        open_amount: rows.reduce((a, r) => a + ((r.state === 'late' || r.state === 'due') ? r.amount : 0), 0),
+        collected_month: monthPayments.reduce((a, pay) => a + money(pay.amount), 0),
+      },
+      students: rows,
+    });
   }
 
   /* ---- new-student follow-up: leads, trials, who still has not enrolled ---- */

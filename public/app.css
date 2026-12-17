@@ -612,6 +612,43 @@ html{overflow-x:clip}
   .tbl-groups .data-table td:nth-child(3){white-space:normal}
 }
 
+/* ---------- a group opened in full: its students and where each one stands ---------- */
+.gv-sheet{position:fixed;inset:0;z-index:60;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;animation:gvIn .24s cubic-bezier(.4,0,.2,1) both}
+@keyframes gvIn{from{transform:translateY(14px);opacity:.5}to{transform:translateY(0);opacity:1}}
+.gv-head{display:flex;align-items:flex-start;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+.gv-title{flex:1;min-width:0}
+.gv-title h2{margin:0 0 4px;font-size:18px;line-height:1.35}
+.gv-close{width:34px;height:34px;flex:none;border-radius:10px;background:var(--primary-soft,#eef3f9);color:var(--primary,#1763a6);display:grid;place-items:center;font-size:15px;border:0;cursor:pointer}
+.gv-body{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 24px);overscroll-behavior:contain}
+.gv-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.gv-stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center;display:grid;gap:2px}
+.gv-stat b{font-size:19px}
+.gv-stat span{font-size:11px;color:var(--muted)}
+.gv-s-paid b{color:#0f6b4f}.gv-s-late b{color:#b42318}.gv-s-none b{color:#8a5a00}
+.gv-money{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;margin:12px 0 2px;font-size:13px;color:var(--muted)}
+.gv-money b{color:var(--ink)}
+.gv-tabs{display:flex;gap:6px;overflow:auto;padding:10px 0 12px;-webkit-overflow-scrolling:touch}
+.gv-tab{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:12.5px;white-space:nowrap}
+.gv-tab b{font-weight:700;opacity:.75;margin-inline-start:4px}
+.gv-tab.active{background:var(--primary);border-color:var(--primary);color:#fff}
+.gv-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.gv-row{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 12px;display:grid;gap:6px}
+.gv-who{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.gv-who strong{font-size:14px}
+.gv-phone{font-size:11px}
+.gv-state{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gv-badge{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
+.gv-paid{background:#e7f6ef;color:#0f6b4f}
+.gv-late{background:#fdecea;color:#a4231c}
+.gv-due{background:#fff4dd;color:#8a5a00}
+.gv-none{background:#eef1f6;color:#5b6675}
+html[data-theme] .gv-paid{background:#12352a;color:#5fe0ac}
+html[data-theme] .gv-late{background:#3a1a1a;color:#ff9b93}
+html[data-theme] .gv-due{background:#3a2f13;color:#f0c987}
+html[data-theme] .gv-none{background:#1d2430;color:#a9b6c6}
+html.gv-open{overflow:hidden}
+@media(prefers-reduced-motion:reduce){.gv-sheet{animation:none !important}}
+
 /* ============================================================
    Looks for the centre system.
    Five themes, each a full palette over the same markup: the light theme the

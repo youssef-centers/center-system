@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-17y';
+const BUILD_ID = 'ui-2026-12-17z';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
@@ -349,6 +349,9 @@ work = work.replace('</body>', '<script>\n' + TODAY_BOARD + '\n</script>\n</body
 
 const STATEMENT_BUTTON = fs.readFileSync('/downloads/center-system/tools/statement-button.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + STATEMENT_BUTTON + '\n</script>\n</body>');
+
+const GROUP_VIEW = fs.readFileSync('/downloads/center-system/tools/group-view.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + GROUP_VIEW + '\n</script>\n</body>');
 
 const MOBILE_NAV = fs.readFileSync('/downloads/center-system/tools/mobile-nav.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + MOBILE_NAV + '\n</script>\n</body>');
