@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-17';
+const BUILD = 'secure-2026-12-17b';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -2163,7 +2163,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return await handleAdmin(req, res, url);
-    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store, build: BUILD });
+    if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true, db: !!store, build: BUILD, ip: clientIp(req), xff: String(req.headers['x-forwarded-for'] || ''), inst: process.env.RENDER_INSTANCE_ID || '', fail_ip: countOf(softIp, clientIp(req)), fail_all: softIp.size });
     if (url.pathname === '/manifest.webmanifest') return await serveManifest(req, res);
     if (url.pathname.startsWith('/r/')) return await serveReport(req, res, url);
     if (url.pathname.startsWith('/s/')) return await serveStatement(req, res, url);
