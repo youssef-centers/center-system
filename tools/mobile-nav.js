@@ -1,11 +1,14 @@
-/* The phone drawer: it opens over the page, and tapping the page behind it or
-   choosing an item puts it away. It is never part of the layout, so opening it
-   cannot push the content sideways. */
+/* The phone drawer: it opens over the page, and tapping the page behind it, the
+   Escape key, or choosing an item puts it away. It is never part of the layout,
+   so opening it cannot push the content sideways. The app toggles the class on
+   the sidebar itself, so we watch that rather than re-rendering behind it. */
 (function () {
   const narrow = () => window.matchMedia('(max-width:760px)').matches;
+  const sidebar = () => document.querySelector('.sidebar');
 
-  function placeBackdrop() {
-    const open = narrow() && document.querySelector('.sidebar.open');
+  function sync() {
+    const sb = sidebar();
+    const open = narrow() && !!sb && sb.classList.contains('open');
     let bd = document.querySelector('.nav-backdrop');
     if (!open) { if (bd) bd.remove(); return; }
     if (!bd) {
@@ -18,30 +21,51 @@
   }
 
   function close() {
-    if (!state.mobileNav) return;
-    state.mobileNav = false;
-    renderPage();
+    const sb = sidebar();
+    if (sb) sb.classList.remove('open');
+    if (state.mobileNav) state.mobileNav = false;
+    sync();
+  }
+
+  function watch() {
+    const sb = sidebar();
+    if (sb && !sb.__lookWatched) {
+      sb.__lookWatched = true;
+      new MutationObserver(sync).observe(sb, { attributes: true, attributeFilter: ['class'] });
+    }
+    sync();
   }
 
   const _shell = shell;
   shell = function (content) {
     const html = _shell(content);
-    setTimeout(placeBackdrop, 0);
+    setTimeout(watch, 0);
     return html;
   };
 
   const _render = renderPage;
   renderPage = async function () {
     await _render();
-    setTimeout(placeBackdrop, 0);
+    setTimeout(watch, 0);
   };
 
-  window.addEventListener('resize', function () {
-    if (!narrow() && state.mobileNav) { state.mobileNav = false; renderPage(); }
-    placeBackdrop();
-  });
+  document.addEventListener('click', function (e) {
+    const el = e.target;
+    if (el && el.closest && el.closest('.nav-btn') && narrow()) {
+      const sb = sidebar();
+      if (sb) sb.classList.remove('open');
+      sync();
+    }
+  }, true);
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && state.mobileNav) close();
+    if (e.key === 'Escape') close();
   });
+
+  window.addEventListener('resize', function () {
+    if (!narrow()) close();
+    sync();
+  });
+
+  setTimeout(watch, 0);
 })();
