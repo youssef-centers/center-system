@@ -3202,16 +3202,32 @@ boot();
 
   function close() {
     const sb = sidebar();
-    if (sb) sb.classList.remove('open');
+    if (sb && sb.classList.contains('open')) {
+      sb.classList.add('closing');
+      sb.classList.remove('open');
+      window.setTimeout(() => sb.classList.remove('closing'), 200);
+    }
     if (state.mobileNav) state.mobileNav = false;
     sync();
+  }
+
+  // opening always starts at the top of the list, never where it was left
+  function resetScroll() {
+    const sb = sidebar();
+    if (!sb) return;
+    sb.scrollTop = 0;
+    const list = sb.querySelector('.nav-list');
+    if (list) list.scrollTop = 0;
   }
 
   function watch() {
     const sb = sidebar();
     if (sb && !sb.__lookWatched) {
       sb.__lookWatched = true;
-      new MutationObserver(sync).observe(sb, { attributes: true, attributeFilter: ['class'] });
+      new MutationObserver(function () {
+        if (sb.classList.contains('open')) resetScroll();
+        sync();
+      }).observe(sb, { attributes: true, attributeFilter: ['class'] });
     }
     sync();
   }

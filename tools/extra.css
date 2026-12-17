@@ -265,3 +265,21 @@ html{overflow-x:clip}
   /* the drawer sits over the page, never in front of it */
   .nav-backdrop{position:fixed;inset:0;top:60px;z-index:29;background:#0b1220a8}
 }
+
+/* ---------- the phone drawer: full list, no dead space, slides in ---------- */
+@media(max-width:760px){
+  .sidebar{display:none;flex-direction:column;padding:14px 12px 0}
+  .sidebar.open{display:flex;animation:drawerIn .26s cubic-bezier(.2,.75,.25,1) both}
+  .sidebar.closing{display:flex;animation:drawerOut .2s ease both}
+  .sidebar .nav-list{flex:1 1 auto;overflow:auto;min-height:0}
+  .sidebar .nav-btn{padding:12px 13px}
+  .sidebar .divider{margin:10px 0}
+  .sidebar > .small.muted{position:sticky;bottom:0;background:inherit;padding:10px 12px 14px;margin:0 -12px}
+}
+@keyframes drawerIn{from{transform:translateX(24px);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes drawerOut{from{transform:translateX(0);opacity:1}to{transform:translateX(24px);opacity:0}}
+.nav-backdrop{animation:backdropIn .22s ease both}
+@keyframes backdropIn{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  .sidebar.open,.sidebar.closing,.nav-backdrop{animation:none !important}
+}
