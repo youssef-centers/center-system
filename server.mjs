@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-17b';
+const BUILD = 'secure-2026-12-17c';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -281,10 +281,17 @@ const loginAttempts = new Map();
 const softUser = new Map();
 const softIp = new Map();
 
+// Private, loopback and link-local addresses are the platform's own hops.
+const isInternalIp = (ip) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i.test(ip);
+
 function clientIp(req) {
   const hops = String(req.headers['x-forwarded-for'] || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
-  return hops.length ? hops[hops.length - 1] : (req.socket.remoteAddress || 'unknown');
+  // The platform's edge replaces whatever X-Forwarded-For the client sent (a
+  // spoofed value never reaches the app: checked on the live service) and puts
+  // its own internal hops last, so the caller is the first public address here.
+  const pub = hops.find((h) => !isInternalIp(h));
+  return pub || req.socket.remoteAddress || 'unknown';
 }
 const throttleKey = (req, username) => `${String(username || '').toLowerCase()}|${clientIp(req)}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
