@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'layout-2026-12-17i';
+const BUILD = 'demo-2026-12-17j';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -525,6 +525,19 @@ async function handleApi(req, res, url) {
   const center = await store.getCenterById(session.center_id);
   if (!center) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
   const doc = center.data;
+  // A centre flagged as a demo (the one we hand to prospects) keeps its accounts
+  // and never loses records: everything else can be tried, but nothing here can
+  // be deleted or have its password changed, so the shared login keeps working.
+  if (doc.demo === true) {
+    const blocked = method === 'DELETE'
+      || /\/password$/.test(p)
+      || p === '/api/auth/change-password'
+      || /\/api\/users\/[^/]+\/status$/.test(p);
+    if (blocked) {
+      return sendJson(res, 403, { error: 'ده حساب عرض تجريبي: الحذف وتغيير كلمات المرور متقفلين عشان البيانات تفضل زي ما هي. تقدر تجرب أي حاجة تانية، ولو عايز سنترك الحقيقي ابعت لنا.' });
+    }
+  }
+
   const user = (doc.users || []).find((u) => u.id === session.user_id);
   if (!user) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
   // a disabled account loses its session at once, not when the cookie expires
