@@ -132,7 +132,7 @@ export function renderStatementPage(m) {
 </style>
 </head>
 <body>
-<div class="actions no-print"><button class="btn" type="button" data-print>طباعة / حفظ PDF</button><span class="note">الكشف بيطلع من بيانات السنتر لحد اللحظة دي.</span></div>
+<div class="actions no-print"><span class="note">الكشف بيطلع من بيانات السنتر لحد اللحظة دي.</span></div>
 <div class="sheet">
   <header>
     <div>
@@ -166,7 +166,7 @@ export function renderStatementPage(m) {
     <p class="note" style="margin-top:16px">الكشف ده صادر من نظام ${esc(m.center.name)}. لو في أي استفسار عن أي بند، كلّم السنتر ومعاك رقم الإيصال أو الفاتورة.</p>
   </div>
 </div>
-<script src="/print.js" defer></script>
+<script src="/page-actions.js" defer></script>
 </body>
 </html>`;
 }

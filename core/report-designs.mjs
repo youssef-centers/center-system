@@ -50,9 +50,7 @@ function logoBlock(m, size, radius) {
 function actions(design) {
   // One design is the product now; the others stay reachable behind ?design= for us,
   // but a parent opening the link should not be handed a design switcher.
-  return `<div class="actions no-print">
-    <button class="btn" type="button" data-print>طباعة / حفظ PDF</button>
-  </div>`;
+  return '';
 }
 
 const baseActionsCss = `

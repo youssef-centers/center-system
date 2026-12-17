@@ -383,9 +383,9 @@ cssOut = cssOut.replace(/@font-face\{[^}]*\}/g, (block) => {
 const jsOut = jsParts.join('\n;\n');
 fs.writeFileSync('/downloads/center-system/public/app.css', cssOut);
 fs.writeFileSync('/downloads/center-system/public/app.js', jsOut);
-// the one script the report card and the statement load, so their buttons work
-// under a CSP that allows same-origin scripts only
-fs.copyFileSync('/downloads/center-system/tools/print-button.js', '/downloads/center-system/public/print.js');
+// the one script the report card loads, so its copy button works under a CSP
+// that allows same-origin scripts only
+fs.copyFileSync('/downloads/center-system/tools/page-actions.js', '/downloads/center-system/public/page-actions.js');
 
 const stamp = createHash('sha1').update(cssOut).update(jsOut).digest('hex').slice(0, 8);
 work = work.replace('</head>', '<link rel="stylesheet" href="/app.css?v=' + stamp + '">\n</head>');

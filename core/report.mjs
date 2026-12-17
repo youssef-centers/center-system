@@ -271,7 +271,6 @@ export function renderReportPage(model, opts = {}) {
 </head>
 <body>
 <div class="actions no-print">
-  <button class="btn" type="button" data-print>طباعة / حفظ PDF</button>
   <button class="btn ghost" type="button" data-copy>نسخ اللينك</button>
 </div>
 <div class="sheet">
@@ -334,7 +333,7 @@ export function renderReportPage(model, opts = {}) {
   </div>
 </div>
 <p class="note no-print">اللينك ده خاص بولي أمر الطالب. أي حد معاه اللينك يقدر يفتحه، فمتبعتوش في جروبات عامة.</p>
-<script src="/print.js" defer></script>
+<script src="/page-actions.js" defer></script>
 </body>
 </html>`;
 }

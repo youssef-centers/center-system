@@ -1,17 +1,13 @@
-/* The report card and the parent statement are plain pages with no other
-   script. This is the one file they load, so their buttons work while the CSP
-   keeps script-src at 'self' (inline handlers are discarded by the browser). */
+/* The report card is a plain page with no other script. This is the one file it
+   loads, so its copy-link button works while the CSP keeps script-src at 'self'
+   (the browser discards inline handlers). There is no print button: a parent
+   reads the card on a phone. */
 document.addEventListener('click', function (e) {
   var el = e.target;
-  while (el && el !== document.body && !(el.dataset && (el.dataset.print !== undefined || el.dataset.copy !== undefined))) {
+  while (el && el !== document.body && !(el.dataset && (el.dataset.copy !== undefined))) {
     el = el.parentElement;
   }
   if (!el || !el.dataset) return;
-  if (el.dataset.print !== undefined) {
-    e.preventDefault();
-    window.print();
-    return;
-  }
   if (el.dataset.copy !== undefined) {
     e.preventDefault();
     var done = function () { el.textContent = 'تم نسخ اللينك'; };
