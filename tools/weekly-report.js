@@ -27,7 +27,7 @@
       '<div class="wr-grid">' +
         '<div class="wr-col"><h3>غابوا أكتر من مرة <b>' + t.absentees + '</b></h3><ul class="wr-list">' +
           list(d.absentees, 'مفيش حد غاب أكتر من مرة الأسبوع ده', (r) =>
-            '<b class="wr-bad">' + r.count + ' ' + plural(r.count, 'غياب', 'غيابين', 'غيابات') + '</b>' +
+            '<b class="wr-bad">' + (r.count === 1 ? 'غياب واحد' : r.count === 2 ? 'غيابين' : r.count + ' غيابات') + '</b>' +
             '<span class="small muted">آخرها ' + esc(dayShort(r.dates[r.dates.length - 1])) + '</span>') +
         '</ul></div>' +
         '<div class="wr-col"><h3>متأخرين في الدفع <b>' + t.late_payers + '</b></h3><ul class="wr-list">' +
