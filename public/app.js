@@ -200,7 +200,7 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18n</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18o</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
   try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(window.OfflineAtt)OfflineAtt.saveSession(me);if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
@@ -3348,7 +3348,11 @@ boot();
     return '<div class="gv-modal-back" data-gv-dialog-back><form class="gv-modal" id="gv-form">' +
       '<h3>متابعة ولي أمر ' + esc(r.name) + '</h3>' +
       '<p class="small muted">' + (r.guardian_phone ? 'الرقم: <span dir="ltr">' + esc(r.guardian_phone) + '</span> · ' : '') +
-        'غاب ' + (r.absent_month || 0) + ' حصة الشهر ده</p>' +
+        (function () {
+          const n = r.absent_month || 0;
+          const word = n === 1 ? 'حصة واحدة' : n === 2 ? 'حصتين' : n + ' حصص';
+          return 'غاب ' + word + ' الشهر ده';
+        })() + '</p>' +
       '<div class="gv-fu-picks">' + picks + '</div>' +
       '<label class="gv-field"><span>ملاحظة (اختياري)</span><input id="gv-follow-note" placeholder="اتكلمت معاه ووعد يبعت بكرة"></label>' +
       '<div class="gv-modal-foot"><button type="submit" class="btn btn-primary"' + (busy ? ' disabled' : '') + '>تسجيل المتابعة</button>' +

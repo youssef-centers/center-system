@@ -111,7 +111,11 @@
     return '<div class="gv-modal-back" data-gv-dialog-back><form class="gv-modal" id="gv-form">' +
       '<h3>متابعة ولي أمر ' + esc(r.name) + '</h3>' +
       '<p class="small muted">' + (r.guardian_phone ? 'الرقم: <span dir="ltr">' + esc(r.guardian_phone) + '</span> · ' : '') +
-        'غاب ' + (r.absent_month || 0) + ' حصة الشهر ده</p>' +
+        (function () {
+          const n = r.absent_month || 0;
+          const word = n === 1 ? 'حصة واحدة' : n === 2 ? 'حصتين' : n + ' حصص';
+          return 'غاب ' + word + ' الشهر ده';
+        })() + '</p>' +
       '<div class="gv-fu-picks">' + picks + '</div>' +
       '<label class="gv-field"><span>ملاحظة (اختياري)</span><input id="gv-follow-note" placeholder="اتكلمت معاه ووعد يبعت بكرة"></label>' +
       '<div class="gv-modal-foot"><button type="submit" class="btn btn-primary"' + (busy ? ' disabled' : '') + '>تسجيل المتابعة</button>' +
