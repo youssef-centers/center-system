@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'ui-2026-12-18s';
+const BUILD = 'secure-2026-12-18a';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -65,7 +65,9 @@ function emptyCenterDoc({ centerId, centerCode, centerName, ownerName, ownerUser
 }
 
 function sendJson(res, code, obj, extraHeaders = {}) {
-  const body = JSON.stringify(obj);
+  // Every API answer goes through here, so a password hash cannot slip out on a
+  // route that returns its payload directly instead of through the shared tail.
+  const body = JSON.stringify(stripSecrets(obj));
   res.writeHead(code, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -152,6 +154,24 @@ const publicUser = (u) => ({
   student_id: u.student_id || null,
   theme: LOOKS.includes(u.theme) ? u.theme : 'light',
 });
+
+// A password hash never leaves the server, whatever route produced the payload.
+// The users screen needs names, roles and status, never the scrypt string.
+const stripSecrets = (v) => {
+  if (Array.isArray(v)) return v.map(stripSecrets);
+  if (v && typeof v === 'object') {
+    const out = {};
+    Object.keys(v).forEach((k) => {
+      if (k === 'password_hash' || k === 'password') return;
+      out[k] = stripSecrets(v[k]);
+    });
+    return out;
+  }
+  return v;
+};
+
+// Used to spend the same scrypt work on a login that never reached a real user.
+const DUMMY_HASH = hashPassword(newSessionToken());
 
 // The looks a user can pick for their own screen. 'light' is the system's own
 // theme and stays the default; the rest are the palettes from Yusuf's mockup.
@@ -410,28 +430,36 @@ async function handleAuth(req, res, url, body, method) {
     }
     const pause = softDelayMs(req, username);
     if (pause > 0) await sleep(pause);
-    let centerId = null;
-    if (code) {
-      const c = await store.getCenterByCode(code);
-      if (!c) return sendJson(res, 400, { error: 'كود السنتر غير صحيح.' });
-      centerId = c.id;
-    } else {
-      const l = await store.getLogin(username.toLowerCase());
-      if (!l) {
-        noteFailure(tkey, req, username);
-        return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' });
-      }
-      centerId = l.center_id;
-    }
-    const center = await store.getCenterById(centerId);
-    if (!center) return sendJson(res, 400, { error: 'السنتر غير موجود.' });
-    const user = (center.data.users || []).find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    // One answer for every way a login can fail. A wrong password, a centre code
+    // that does not exist and a username that is not in that centre all read the
+    // same, and the centre code is only resolved once the credentials are in
+    // hand: the reply must never tell a stranger whether a centre code is real.
+    const failLogin = () => {
       const e = noteFailure(tkey, req, username);
       const left = e.lockedUntil ? Math.ceil((e.lockedUntil - Date.now()) / 60000) : 0;
       const hint = left > 0 ? ` اتقفل الحساب مؤقتًا ${left} دقيقة بعد محاولات كتير.` : '';
       return sendJson(res, 400, { error: 'اسم المستخدم أو كلمة المرور غير صحيحة.' + hint });
+    };
+    let centerId = null;
+    if (code) {
+      const c = await store.getCenterByCode(code);
+      centerId = c ? c.id : null;
+    } else {
+      const l = await store.getLogin(username.toLowerCase());
+      centerId = l ? l.center_id : null;
     }
+    if (!centerId) {
+      // burn the same scrypt work as a real check so the answer is not a stopwatch
+      verifyPassword(password, DUMMY_HASH);
+      return failLogin();
+    }
+    const center = await store.getCenterById(centerId);
+    if (!center) {
+      verifyPassword(password, DUMMY_HASH);
+      return failLogin();
+    }
+    const user = (center.data.users || []).find((u) => String(u.username || '').toLowerCase() === username.toLowerCase());
+    if (!user || !verifyPassword(password, user.password_hash)) return failLogin();
     if (user.active === 0) return sendJson(res, 403, { error: 'هذا الحساب معطّل. راجع مدير السنتر.' });
     const plan = planState(await store.getPlan(centerId));
     if (plan.expired) return sendJson(res, 403, { error: planMessage(plan), plan_expired: true, plan });
