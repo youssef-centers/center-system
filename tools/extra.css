@@ -471,3 +471,20 @@ html.gv-open{overflow:hidden}
 .gv-fu-pick input{accent-color:var(--primary)}
 .gv-fu-last{color:var(--muted)}
 @media (max-width:420px){.gv-fu-picks{grid-template-columns:1fr}}
+
+/* ---- reports: the owner's week ---- */
+.wr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.wr-col{display:grid;gap:8px;align-content:start}
+.wr-col h3{margin:0;font-size:13px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+.wr-col h3 b{background:var(--primary-soft);color:var(--primary);border-radius:20px;padding:1px 9px;font-size:12px}
+.wr-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.wr-list li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.wr-who{display:grid;gap:1px;min-width:0}
+.wr-who strong{font-size:13px}
+.wr-fact{display:grid;gap:1px;text-align:left;justify-items:end;font-size:12.5px}
+.wr-fact b{font-variant-numeric:tabular-nums}
+.wr-bad{color:#c0392b}
+.wr-empty{color:var(--muted);font-size:12.5px;justify-content:flex-start !important}
+.wr-total{margin-top:6px;font-size:13px;color:var(--muted)}
+.wr-total b{color:#c0392b}
+@media (max-width:900px){.wr-grid{grid-template-columns:1fr}}

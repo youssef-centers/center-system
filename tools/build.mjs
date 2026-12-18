@@ -14,7 +14,7 @@ function must(cond, msg) {
   if (!cond) throw new Error('build failed: ' + msg);
 }
 
-const BUILD_ID = 'ui-2026-12-18o';
+const BUILD_ID = 'ui-2026-12-18p';
 
 /* ---------------- 1. engine ---------------- */
 const engineStart = work.indexOf('/* Demo API: serves the recorded data');
@@ -384,6 +384,9 @@ work = work.replace('</body>', '<script>\n' + COMPARE_PANEL + '\n</script>\n</bo
 
 const OFFLINE_ATT = fs.readFileSync('/downloads/center-system/tools/offline-attendance.js', 'utf8');
 work = work.replace('</body>', '<script>\n' + OFFLINE_ATT + '\n</script>\n</body>');
+
+const WEEKLY_REPORT = fs.readFileSync('/downloads/center-system/tools/weekly-report.js', 'utf8');
+work = work.replace('</body>', '<script>\n' + WEEKLY_REPORT + '\n</script>\n</body>');
 
 /* ---------------- 5. split the bundle so the shell paints first ---------------- */
 // something on screen before the app script runs
