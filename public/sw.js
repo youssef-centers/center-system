@@ -20,6 +20,19 @@ self.addEventListener('install', function (event) {
           if (u.charAt(0) === '/' && u.indexOf('//') !== 0) urls.push(u);
         }
         urls.push('/manifest.webmanifest');
+        // the Arabic webfonts live inside the stylesheet
+        try {
+          const cssUrl = urls.filter(function (u) { return u.indexOf('/app.css') === 0; })[0];
+          if (cssUrl) {
+            const cssRes = await fetch(cssUrl);
+            if (cssRes && cssRes.ok) {
+              const css = await cssRes.text();
+              const fre = /url\((\/fonts\/[^)]+)\)/g;
+              let f;
+              while ((f = fre.exec(css))) urls.push(f[1]);
+            }
+          }
+        } catch (e) { /* fonts are a nicety */ }
         await Promise.all(urls.map(function (u) {
           return fetch(u).then(function (r) {
             return r && r.ok ? cache.put(u, r.clone()) : null;
