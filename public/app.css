@@ -757,6 +757,18 @@ html.gv-open{overflow:hidden}
   .data-table th,.data-table td{padding:9px 6px}
 }
 
+/* ---------- 360: the two tables that were wider than the card ---------- */
+@media(max-width:760px){
+  /* invoices: the group name is already in the student's own screen, and the two
+     actions stacked instead of side by side keeps the row inside the card */
+  .tbl.t-inv .data-table th:nth-child(2),.tbl.t-inv .data-table td:nth-child(2){display:none}
+  .tbl.t-inv .data-table td:last-child,.tbl.t-inv .data-table th:last-child{white-space:normal;width:auto}
+  .tbl.t-inv .data-table td:last-child .actions{flex-direction:column;align-items:stretch;gap:3px}
+  .tbl.t-inv .data-table td:last-child .btn,.tbl.t-inv .data-table td:last-child .link-btn{width:100%;justify-content:center;white-space:normal;font-size:11px;padding:5px 6px}
+  /* the attendance summary's last column is the sum of the five before it */
+  .tbl.t-summary .data-table th:last-child,.tbl.t-summary .data-table td:last-child{display:none}
+}
+
 /* ============================================================
    Looks for the centre system.
    Five themes, each a full palette over the same markup: the light theme the
