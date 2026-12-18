@@ -702,6 +702,31 @@ html.gv-open{overflow:hidden}
 .attendance-row .student-name,.attendance-row .student-name>div{min-width:0}
 @media (max-width:520px){.att-abs{font-size:12px}}
 
+/* ---- group sheet: the student file (attendance, grades, money) ---- */
+.gv-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.gv-act-file{border-color:var(--line);background:transparent;color:var(--muted)}
+.gv-profile{gap:14px}
+.gv-pf-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gv-pf-head h3{margin:0;font-size:17px}
+.gv-pf-sub{line-height:1.6}
+.gv-pf-nums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.gv-pf-nums>div{background:var(--surface-2,#f4f7fb);border:1px solid var(--line);border-radius:11px;padding:8px 6px;text-align:center;display:grid;gap:2px}
+.gv-pf-nums b{font-size:17px}
+.gv-pf-nums span{font-size:11px;color:var(--muted)}
+.gv-pf-nums>div.bad b{color:var(--red,#c0392b)}
+.gv-pf-sec{display:grid;gap:6px}
+.gv-pf-sec h4{margin:0;font-size:13px;color:var(--muted)}
+.gv-pf-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.gv-pf-list li{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+.gv-pf-list li span{min-width:0;overflow-wrap:anywhere}
+.gv-pf-empty{color:var(--muted);font-size:12.5px;justify-content:flex-start !important}
+.gv-st-present,.gv-st-late{color:#1f8a5f}
+.gv-st-absent,.gv-st-excused,.gv-st-unpaid{color:#c0392b}
+.gv-pf-money{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.gv-pf-money b{color:var(--ink)}
+.gv-pf-money .bad b{color:#c0392b}
+@media (max-width:520px){.gv-pf-nums{grid-template-columns:repeat(3,minmax(0,1fr))}.gv-pf-head{flex-wrap:wrap}}
+
 /* ============================================================
    Looks for the centre system.
    Five themes, each a full palette over the same markup: the light theme the
