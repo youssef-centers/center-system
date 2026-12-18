@@ -503,7 +503,8 @@ html.gv-open{overflow:hidden}
   .tbl.t-inv .data-table th:nth-child(2),.tbl.t-inv .data-table td:nth-child(2){display:none}
   .tbl.t-inv .data-table td:last-child,.tbl.t-inv .data-table th:last-child{white-space:normal;width:auto}
   .tbl.t-inv .data-table td:last-child .actions{flex-direction:column;align-items:stretch;gap:3px}
-  .tbl.t-inv .data-table td:last-child .btn,.tbl.t-inv .data-table td:last-child .link-btn{width:100%;justify-content:center;white-space:normal;font-size:11px;padding:5px 6px}
+  .tbl.t-inv .data-table td:last-child .btn,.tbl.t-inv .data-table td:last-child .link-btn{width:100%;justify-content:center;white-space:normal;font-size:10.5px;padding:4px 3px;letter-spacing:0}
+  .tbl.t-inv .data-table th,.tbl.t-inv .data-table td{padding:8px 4px}
   /* the attendance summary's last column is the sum of the five before it */
   .tbl.t-summary .data-table th:last-child,.tbl.t-summary .data-table td:last-child{display:none}
 }
