@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'ui-2026-12-18m';
+const BUILD = 'ui-2026-12-18n';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -807,6 +807,9 @@ async function handleApi(req, res, url) {
         invoices_open: open.length, invoices_paid: settled.length,
         cycle, sessions_bought: sessionsBought, sessions_used: sessionsUsed, remaining_sessions: remaining,
         attended_month: present, absent_month: absent,
+        followup_count: (doc.followups || []).filter((f) => f.student_id === en.student_id && f.group_id === gid).length,
+        last_followup: (doc.followups || []).filter((f) => f.student_id === en.student_id && f.group_id === gid)
+          .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0] || null,
       };
     }).sort((a, b) => {
       const rank = { unpaid: 0, partial: 1, none: 2, paid: 3 };
@@ -917,6 +920,41 @@ async function handleApi(req, res, url) {
       money: { billed: billed, paid: paidTotal, open: openTotal, invoices: invoices.slice(0, 8), payments: payments },
       can_manage: user.role === 'owner' || user.role === 'secretary',
     });
+  }
+
+  /* ---- did the office call the guardian, and what came of it ---- */
+  if (p.startsWith('/api/followups/') && method === 'GET') {
+    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة أولياء الأمور.' });
+    const rest = p.slice('/api/followups/'.length).split('/');
+    const gid = decodeURIComponent(rest[0] || '');
+    const sid = decodeURIComponent(rest[1] || '');
+    const items = (doc.followups || []).filter((f) => f.group_id === gid && f.student_id === sid)
+      .sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 10);
+    return sendJson(res, 200, { items: items });
+  }
+  if (p === '/api/followups' && method === 'POST') {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية تسجيل المتابعة.' });
+    const gid = String(body.group_id || '');
+    const sid = String(body.student_id || '');
+    const result = String(body.result || '').trim();
+    const RESULTS = ['answered', 'no_answer', 'promise', 'wrong_number'];
+    if (!gid || !sid) return sendJson(res, 400, { error: 'اختار الطالب أولًا.' });
+    if (RESULTS.indexOf(result) < 0) return sendJson(res, 400, { error: 'اختار نتيجة المتابعة.' });
+    const st = (doc.students || []).find((x) => x.id === sid);
+    if (!st) return sendJson(res, 404, { error: 'الطالب غير موجود.' });
+    const item = {
+      id: 'fu-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      group_id: gid, student_id: sid, result: result,
+      note: String(body.note || '').trim().slice(0, 300),
+      by: user.name || '', at: new Date().toISOString(),
+    };
+    doc.followups = doc.followups || [];
+    doc.followups.unshift(item);
+    doc.audit = doc.audit || [];
+    doc.audit.unshift({ actor_name: user.name, action: 'متابعة ولي أمر — ' + st.name, entity_type: 'student',
+      entity_id: sid, created_at: item.at, before_json: null, after_json: null });
+    await store.saveCenter(center.id, doc);
+    return sendJson(res, 200, { ok: true, item: item });
   }
 
   /* ---- new-student follow-up: leads, trials, who still has not enrolled ---- */

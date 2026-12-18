@@ -465,3 +465,9 @@ html.gv-open{overflow:hidden}
 .gv-pf-money b{color:var(--ink)}
 .gv-pf-money .bad b{color:#c0392b}
 @media (max-width:520px){.gv-pf-nums{grid-template-columns:repeat(3,minmax(0,1fr))}.gv-pf-head{flex-wrap:wrap}}
+.att-due{margin-top:6px;font-size:12px;padding:5px 12px}
+.gv-fu-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gv-fu-pick{display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;font-size:13px;cursor:pointer}
+.gv-fu-pick input{accent-color:var(--primary)}
+.gv-fu-last{color:var(--muted)}
+@media (max-width:420px){.gv-fu-picks{grid-template-columns:1fr}}

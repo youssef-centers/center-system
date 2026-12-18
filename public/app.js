@@ -200,7 +200,7 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18m</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">ui-2026-12-18n</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
   try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(window.OfflineAtt)OfflineAtt.saveSession(me);if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
@@ -476,7 +476,7 @@ async function attendancePage(){
   if(window.OfflineAtt)rows=await OfflineAtt.applyLocal(state.attendanceGroup,state.attendanceDate,rows);
   state.attendance=rows;
   const syncBar=window.OfflineAtt?await OfflineAtt.barWithCount(cachedAt):'';
-  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${absChip(r)}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
+  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${absChip(r)}${(r.due>0&&isManager())?`<button type="button" class="btn btn-secondary btn-sm att-due" data-pay-invoice="${r.due_invoice}">تحصيل ${money(r.due)}</button>`:''}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
   return pageHead('الحضور والغياب','الحضور مستقل لكل مجموعة، ولا تُجمع حصص المواد المختلفة.')+panel('تسجيل حضور الحصة',body);
 }
 async function financePage(){
@@ -3320,13 +3320,54 @@ boot();
       '</div>' +
       '<div class="gv-line">' + moneyLine(row) + '</div>' +
       '<div class="gv-line small muted">' + sessionsLine(row) + '</div>' +
+      (row.last_followup ? '<div class="gv-line small muted gv-fu-last">آخر متابعة: ' + esc(dayShort(row.last_followup.at)) + ' · ' + esc(FU_LABELS[row.last_followup.result] || '') + '</div>' : '') +
       '<div class="gv-acts">' + actionBtn(row) +
         '<button type="button" class="gv-act gv-act-file" data-gv-act="profile" data-gv-student="' + esc(row.id) + '">ملف</button>' +
+        ((row.absent_month > 0 || row.followup_count > 0)
+          ? '<button type="button" class="gv-act gv-act-file" data-gv-act="follow" data-gv-student="' + esc(row.id) + '">متابعة</button>'
+          : '') +
       '</div>' +
       '</li>';
   }
 
   const STATUS_AR = { present: 'حاضر', absent: 'غايب', late: 'متأخر', excused: 'غياب بعذر' };
+  const FU_LABELS = { answered: 'ردّ', no_answer: 'مردش', promise: 'وعد', wrong_number: 'الرقم غلط' };
+  const FU_ORDER = ['answered', 'no_answer', 'promise', 'wrong_number'];
+
+  function followHtml(d) {
+    const r = d.row;
+    const items = d.items || [];
+    const picks = FU_ORDER.map(function (k, i) {
+      return '<label class="gv-fu-pick"><input type="radio" name="gv-result" value="' + k + '"' + (i === 0 ? ' checked' : '') + '> <span>' + esc(FU_LABELS[k]) + '</span></label>';
+    }).join('');
+    const history = items.length
+      ? items.map(function (f) {
+          return '<li><span>' + esc(dayShort(f.at)) + (f.note ? ' · ' + esc(f.note) : '') + '</span><b>' + esc(FU_LABELS[f.result] || '') + '</b></li>';
+        }).join('')
+      : '<li class="gv-pf-empty">مفيش متابعات مسجلة قبل كده</li>';
+    return '<div class="gv-modal-back" data-gv-dialog-back><form class="gv-modal" id="gv-form">' +
+      '<h3>متابعة ولي أمر ' + esc(r.name) + '</h3>' +
+      '<p class="small muted">' + (r.guardian_phone ? 'الرقم: <span dir="ltr">' + esc(r.guardian_phone) + '</span> · ' : '') +
+        'غاب ' + (r.absent_month || 0) + ' حصة الشهر ده</p>' +
+      '<div class="gv-fu-picks">' + picks + '</div>' +
+      '<label class="gv-field"><span>ملاحظة (اختياري)</span><input id="gv-follow-note" placeholder="اتكلمت معاه ووعد يبعت بكرة"></label>' +
+      '<div class="gv-modal-foot"><button type="submit" class="btn btn-primary"' + (busy ? ' disabled' : '') + '>تسجيل المتابعة</button>' +
+      '<button type="button" class="btn btn-ghost" data-gv-dialog-close>إلغاء</button></div>' +
+      '<div class="gv-pf-sec"><h4>آخر المتابعات</h4><ul class="gv-pf-list">' + history + '</ul></div>' +
+      '</form></div>';
+  }
+
+  async function openFollow(sid) {
+    if (!data) return;
+    const row = data.students.find(function (r) { return r.id === sid; }) || null;
+    if (!row) return;
+    dialog = { kind: 'follow', row: row, items: [] };
+    render();
+    try {
+      const res = await call('/api/followups/' + encodeURIComponent(data.group.id) + '/' + encodeURIComponent(sid));
+      if (dialog && dialog.kind === 'follow') { dialog.items = (res && res.items) || []; render(); }
+    } catch (e) { /* the list is optional; the form still works */ }
+  }
   function dayShort(iso) {
     const d = new Date(String(iso || '').slice(0, 10) + 'T00:00:00');
     if (isNaN(d.getTime())) return String(iso || '');
@@ -3415,6 +3456,7 @@ boot();
       return '<div class="gv-modal-back" data-gv-dialog-back><div class="gv-modal"><h3>بفتح ملف الطالب…</h3></div></div>';
     }
     if (dialog.kind === 'profile') return profileHtml(dialog.profile);
+    if (dialog.kind === 'follow') return followHtml(dialog);
     const g = data.group;
     const method = '<select id="gv-method"><option value="cash">نقدي</option><option value="instapay">إنستاباي</option>' +
       '<option value="bank_transfer">تحويل بنكي</option><option value="card">بطاقة</option><option value="other">أخرى</option></select>';
@@ -3514,6 +3556,22 @@ boot();
 
   async function submit(form) {
     if (busy) return;
+    if (dialog && dialog.kind === 'follow') {
+      const picked = form.querySelector('input[name="gv-result"]:checked');
+      if (!picked) { say('اختار نتيجة المتابعة', true); return; }
+      const note = ((form.querySelector('#gv-follow-note') || {}).value || '').trim();
+      busy = true;
+      try {
+        await call('/api/followups', { method: 'POST', body: JSON.stringify({
+          group_id: data.group.id, student_id: dialog.row.id, result: picked.value, note: note }) });
+        say('اتسجلت المتابعة');
+        await refresh();
+      } catch (e) {
+        say(uiError(e, 'تعذر تسجيل المتابعة'), true);
+      }
+      busy = false;
+      return;
+    }
     const amount = Number((form.querySelector('#gv-amount') || {}).value || 0);
     const methodEl = form.querySelector('#gv-method');
     const method = methodEl ? methodEl.value : 'cash';
@@ -3593,6 +3651,7 @@ boot();
     if (act) {
       e.preventDefault();
       if (act.dataset.gvAct === 'profile') { openProfile(act.dataset.gvStudent); return; }
+      if (act.dataset.gvAct === 'follow') { openFollow(act.dataset.gvStudent); return; }
       if (act.dataset.gvAct === 'bulk') {
         dialog = { kind: 'bulk', ids: data.students.filter((r) => r.state === 'none').map((r) => r.id) };
         render();

@@ -1032,7 +1032,7 @@ window.DEMO_QR = {"S00005":"data:image/svg+xml;charset=utf-8,%3C%3Fxml%20version
     }
     return { last: last, streak: streak };
   }
-  function attendanceRowsFor(groupId, date) {
+  function attendanceRowsFor(groupId, date, withMoney) {
     const g = groupById(groupId);
     const sessions = DB.sessions[groupId] || {};
     const blocks = {};
@@ -1043,13 +1043,37 @@ window.DEMO_QR = {"S00005":"data:image/svg+xml;charset=utf-8,%3C%3Fxml%20version
     const day = String(date || DB.today).slice(0, 10);
     const days = daysOf(g);
     const history = sessionDatesBefore(sessions, day);
+    const openDue = {};
+    if (withMoney) {
+      const paidByInv = {};
+      (DB.payments || []).forEach((pay) => {
+        if (pay.voided_at || !pay.invoice_id) return;
+        paidByInv[pay.invoice_id] = (paidByInv[pay.invoice_id] || 0) + Number(pay.amount || 0);
+      });
+      (DB.invoices || []).forEach((inv) => {
+        if (inv.voided_at || inv.group_name !== g.name) return;
+        const paid = inv.paid != null ? Number(inv.paid) : (paidByInv[inv.id] || 0);
+        const balance = Math.max(0, Number(inv.amount || 0) - paid);
+        if (balance <= 0) return;
+        const cur = openDue[inv.student_id] || { invoice_id: inv.id, balance: 0, count: 0, due_date: '9999-99-99' };
+        cur.balance += balance;
+        cur.count += 1;
+        const due = String(inv.due_date || '9999-99-99').slice(0, 10);
+        if (due < cur.due_date) { cur.due_date = due; cur.invoice_id = inv.id; }
+        openDue[inv.student_id] = cur;
+      });
+    }
     const mark = (row) => {
       const b = blocks[row.student_id] || null;
       const out = !!(b && b.exhausted);
+      const due = withMoney ? openDue[row.student_id] : null;
       return Object.assign(row, { outside_block: out, block: out ? b : null,
         block_bought: b ? b.bought : null,
         sub_note: out ? null : lastOfMonthNote(b, days, day, !!(row && row.status)),
-        abs: absenceHistory(sessions, history, row.student_id) });
+        abs: absenceHistory(sessions, history, row.student_id),
+        due: due ? due.balance : 0,
+        due_invoice: due ? due.invoice_id : '',
+        due_count: due ? due.count : 0 });
     };
     if (sessions[date]) return clone(sessions[date]).map(mark);
     return DB.enrollments.filter((e) => e.group_id === groupId && e.status === 'active').map((e) => {
@@ -1314,7 +1338,7 @@ window.DEMO_QR = {"S00005":"data:image/svg+xml;charset=utf-8,%3C%3Fxml%20version
       if (u.role === 'parent') throw new Error('حساب ولي الأمر يتابع حضور ابنه من شاشة «أبنائي».');
       if (u.role === 'teacher' && !myGroups(u).some((g) => g.id === seg[2]))
         throw new Error('هذه المجموعة ليست من مجموعاتك.');
-      return Promise.resolve(attendanceRowsFor(seg[2], q.get('session_date') || DB.today));
+      return Promise.resolve(attendanceRowsFor(seg[2], q.get('session_date') || DB.today, u.role === 'owner' || u.role === 'secretary'));
     }
     if (seg[1] === 'finance' && seg[2] === 'invoices' && seg[3] && method === 'GET') {
       requirePage('finance');
@@ -2507,7 +2531,7 @@ async function attendancePage(){
   if(window.OfflineAtt)rows=await OfflineAtt.applyLocal(state.attendanceGroup,state.attendanceDate,rows);
   state.attendance=rows;
   const syncBar=window.OfflineAtt?await OfflineAtt.barWithCount(cachedAt):'';
-  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${absChip(r)}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
+  const body=`${syncBar}${head}<div class="notice">يُسجل الحضور لكل طالب في المجموعة والتاريخ المحددين. حالات الحضور: حاضر، غائب، متأخر، غياب بعذر.</div><div class="inline-form" style="margin-bottom:14px"><div class="field"><label>بحث بكود الطالب أو الاسم (يمكن إدخال الكود من قارئ QR)</label><input id="att-code" placeholder="مثال: S00001"></div><button class="btn btn-secondary" type="button" data-action="mark-code">تسجيل حاضر بالكود</button></div><div class="table-wrap"><div>${rows.map(r=>`<div class="attendance-row" data-student="${r.student_id}"><div class="student-name row-person">${ico('students')}<div><strong>${h(r.name)}</strong><div class="small muted">${h(r.code)}</div>${r.local?'<span class="badge badge-amber">على الجهاز</span>':''}${absChip(r)}${(r.due>0&&isManager())?`<button type="button" class="btn btn-secondary btn-sm att-due" data-pay-invoice="${r.due_invoice}">تحصيل ${money(r.due)}</button>`:''}${r.outside_block?`<span class="badge badge-red">خارج الاشتراك${r.block?` — فاضل ${r.block.remaining} من ${r.block.bought}`:''}</span>`:(r.sub_note?`<span class="badge badge-amber last-session">${h(r.sub_note)}</span>`:'')}</div></div><div><select class="att-status"><option value="">لم يسجل</option><option value="present" ${r.status==='present'?'selected':''}>حاضر</option><option value="absent" ${r.status==='absent'?'selected':''}>غائب</option><option value="late" ${r.status==='late'?'selected':''}>متأخر</option><option value="excused" ${r.status==='excused'?'selected':''}>غياب بعذر</option></select></div><div><input class="att-note" placeholder="ملاحظة اختيارية" value="${h(r.note||'')}"></div></div>`).join('')||'<div class="empty">لا يوجد طلاب نشطون في هذه المجموعة.</div>'}</div></div><div class="form-actions"><button class="btn btn-primary" type="button" data-action="save-attendance">حفظ الحضور</button><span class="small muted">${rows.length} طالب في المجموعة</span></div>`;
   return pageHead('الحضور والغياب','الحضور مستقل لكل مجموعة، ولا تُجمع حصص المواد المختلفة.')+panel('تسجيل حضور الحصة',body);
 }
 async function financePage(){
