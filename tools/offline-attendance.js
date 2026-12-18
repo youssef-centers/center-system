@@ -80,6 +80,17 @@
   function clearSession() {
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
+  // Signing out on a shared phone has to take the centre's roster with it.
+  async function clearAll() {
+    clearSession();
+    try {
+      const db = await openDb();
+      const tx = db.transaction(['snap', 'queue'], 'readwrite');
+      tx.objectStore('snap').clear();
+      tx.objectStore('queue').clear();
+      await new Promise((res) => { tx.oncomplete = res; tx.onerror = res; tx.onabort = res; });
+    } catch (e) { /* nothing stored is fine */ }
+  }
   function restoreSession() {
     const s = cachedSession();
     if (!s) return false;
@@ -319,6 +330,7 @@
     saveSession: saveSession,
     restoreSession: restoreSession,
     clearSession: clearSession,
+    clearAll: clearAll,
     cachedSession: cachedSession,
     saveGroups: saveGroups,
     cachedGroups: cachedGroups,

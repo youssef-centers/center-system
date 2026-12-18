@@ -38,6 +38,12 @@ CREATE TABLE IF NOT EXISTS tv_links (
   center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash text PRIMARY KEY,
+  fingerprint text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
 CREATE TABLE IF NOT EXISTS wa_queue (
   id bigserial PRIMARY KEY,
   center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
@@ -252,6 +258,22 @@ export async function openStore(opts = {}) {
       const out = { pending: 0, dry: 0, sent: 0, failed: 0 };
       for (const row of r.rows) out[row.status] = Number(row.n);
       return out;
+    },
+    async adminSessionCreate(tokenHash, fingerprint, expiresAt) {
+      await q(`INSERT INTO admin_sessions (token_hash, fingerprint, expires_at) VALUES ($1, $2, $3)`,
+        [tokenHash, fingerprint, expiresAt]);
+      await q(`DELETE FROM admin_sessions WHERE expires_at <= now()`);
+    },
+    async adminSessionAlive(tokenHash, fingerprint) {
+      const r = await q(`SELECT 1 FROM admin_sessions WHERE token_hash = $1 AND fingerprint = $2
+        AND expires_at > now() LIMIT 1`, [tokenHash, fingerprint]);
+      return r.rows.length > 0;
+    },
+    async adminSessionDrop(tokenHash) {
+      await q(`DELETE FROM admin_sessions WHERE token_hash = $1`, [tokenHash]);
+    },
+    async adminSessionsClear() {
+      await q(`DELETE FROM admin_sessions`);
     },
     async close() { await close(); },
   };

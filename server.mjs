@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-18b';
+const BUILD = 'secure-2026-12-18c';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -64,6 +64,10 @@ function emptyCenterDoc({ centerId, centerCode, centerName, ownerName, ownerUser
   };
 }
 
+// A hand-written or damaged cookie ("%zz") throws inside decodeURIComponent.
+// It is untrusted input, so it must not be able to take the request down.
+const dec = (v) => { try { return decodeURIComponent(v); } catch (e) { return String(v); } };
+
 function sendJson(res, code, obj, extraHeaders = {}) {
   // Every API answer goes through here, so a password hash cannot slip out on a
   // route that returns its payload directly instead of through the shared tail.
@@ -93,8 +97,8 @@ async function readForm(req, limit = 256 * 1024) {
   for (const pair of raw.split('&')) {
     if (!pair) continue;
     const i = pair.indexOf('=');
-    const k = decodeURIComponent((i < 0 ? pair : pair.slice(0, i)).replace(/\+/g, ' '));
-    const v = i < 0 ? '' : decodeURIComponent(pair.slice(i + 1).replace(/\+/g, ' '));
+    const k = dec((i < 0 ? pair : pair.slice(0, i)).replace(/\+/g, ' '));
+    const v = i < 0 ? '' : dec(pair.slice(i + 1).replace(/\+/g, ' '));
     out[k] = v;
   }
   return out;
@@ -133,7 +137,7 @@ function parseCookies(req) {
   for (const part of raw.split(';')) {
     const i = part.indexOf('=');
     if (i < 0) continue;
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    out[part.slice(0, i).trim()] = dec(part.slice(i + 1).trim());
   }
   return out;
 }
@@ -298,6 +302,19 @@ const SOFT_USER_FROM = 4;
 const SOFT_IP_FROM = 10;
 const SOFT_MAX_MS = 2500;
 const loginAttempts = new Map();
+
+// A small brake for the paths that cost the most (uploads, table previews):
+// a fixed number of hits per key per window, then a short 429.
+const tokenBuckets = new Map();
+function takeToken(key, limit, windowMs) {
+  const now = Date.now();
+  const b = tokenBuckets.get(key) || { at: now, n: 0 };
+  if (now - b.at > windowMs) { b.at = now; b.n = 0; }
+  b.n += 1;
+  if (tokenBuckets.size > 4000) tokenBuckets.clear();
+  tokenBuckets.set(key, b);
+  return b.n <= limit;
+}
 const softUser = new Map();
 const softIp = new Map();
 
@@ -595,6 +612,13 @@ async function handleApi(req, res, url) {
       // an empty token field means "keep the saved one"
       if ('wa_token' in patch && !String(patch.wa_token || '').trim()) delete patch.wa_token;
       const next = Object.assign({}, doc.settings || {}, patch);
+      // a logo travels inside the settings document, so it must stay small
+      const logo = String(next.logo || '');
+      if (logo) {
+        const cut = logo.indexOf(',');
+        const bytes = cut < 0 ? logo.length : Math.floor((logo.length - cut - 1) * 3 / 4);
+        if (bytes > 200 * 1024) return sendJson(res, 413, { error: 'اللوجو كبير — لازم يكون أقل من ٢٠٠ كيلوبايت.' });
+      }
       Object.keys(next).forEach((k) => {
         const keepFalsy = k.startsWith('wa_');
         if (!next[k] && !keepFalsy) delete next[k];
@@ -729,7 +753,7 @@ async function handleApi(req, res, url) {
   /* ---- one group in full: its students and where each of them stands on money ---- */
   if (p.startsWith('/api/group-overview/') && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض المجموعة.' });
-    const gid = decodeURIComponent(p.slice('/api/group-overview/'.length));
+    const gid = dec(p.slice('/api/group-overview/'.length));
     const g = (doc.groups || []).find((x) => x.id === gid);
     if (!g) return sendJson(res, 404, { error: 'المجموعة غير موجودة.' });
     if (user.role === 'teacher' && g.teacher_id !== user.id) return sendJson(res, 403, { error: 'هذه المجموعة ليست مسندة إليك.' });
@@ -877,8 +901,8 @@ async function handleApi(req, res, url) {
   if (p.startsWith('/api/group-student/') && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض ملف الطالب.' });
     const rest = p.slice('/api/group-student/'.length).split('/');
-    const gid = decodeURIComponent(rest[0] || '');
-    const sid = decodeURIComponent(rest[1] || '');
+    const gid = dec(rest[0] || '');
+    const sid = dec(rest[1] || '');
     const g = (doc.groups || []).find((x) => x.id === gid);
     if (!g) return sendJson(res, 404, { error: 'المجموعة غير موجودة.' });
     if (user.role === 'teacher' && g.teacher_id !== user.id) return sendJson(res, 403, { error: 'هذه المجموعة ليست مسندة إليك.' });
@@ -1045,8 +1069,8 @@ async function handleApi(req, res, url) {
   if (p.startsWith('/api/followups/') && method === 'GET') {
     if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية متابعة أولياء الأمور.' });
     const rest = p.slice('/api/followups/'.length).split('/');
-    const gid = decodeURIComponent(rest[0] || '');
-    const sid = decodeURIComponent(rest[1] || '');
+    const gid = dec(rest[0] || '');
+    const sid = dec(rest[1] || '');
     const items = (doc.followups || []).filter((f) => f.group_id === gid && f.student_id === sid)
       .sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 10);
     return sendJson(res, 200, { items: items });
@@ -1858,6 +1882,11 @@ async function handleApi(req, res, url) {
   }
 
   /* ---- read a sheet just to pull a column of codes/names out of it ---- */
+  if ((p === '/api/preview-table' || p === '/api/import/students') && method === 'POST'
+    && !takeToken('heavy|' + center.id, 5, 60 * 1000)) {
+    return sendJson(res, 429, { error: 'طلبات كتير على الرفع. استنى دقيقة وجرب تاني.' });
+  }
+
   if (p === '/api/preview-table' && method === 'POST') {
     if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية الاستيراد.' });
     const b64 = String(body.data_base64 || '').replace(/^data:[^,]*,/, '');
@@ -1943,22 +1972,32 @@ async function handleApi(req, res, url) {
 }
 
 /* ------------------------------------------------------------------ admin */
-const adminCookieValue = () => {
-  const wantUser = process.env.PLATFORM_ADMIN_USER || '';
-  const wantPass = process.env.PLATFORM_ADMIN_PASSWORD || '';
-  return createHmac('sha256', `${wantUser}:${wantPass}`).update('center-admin').digest('hex');
-};
+// An admin session is a random token kept on the server, not a value derived
+// from the password: the cookie cannot be recomputed by anyone who learns the
+// credentials, and it dies when the password changes or the admin signs out.
+const ADMIN_SESSION_HOURS = 8;
+const adminFingerprint = () => createHmac('sha256', 'admin-fingerprint-v1')
+  .update(`${process.env.PLATFORM_ADMIN_USER || ''}:${process.env.PLATFORM_ADMIN_PASSWORD || ''}`).digest('hex');
+const adminTokenHash = (token) => createHmac('sha256', 'admin-session-v1').update(String(token || '')).digest('hex');
+const adminCookieHeader = (req, token, maxAge) => [
+  `sc_admin=${token}`,
+  'Path=/',
+  'HttpOnly',
+  'SameSite=Lax',
+  `Max-Age=${maxAge}`,
+].concat(isHttps(req) ? ['Secure'] : []).join('; ');
 
 const adminThrottleKey = (req) => 'admin|' + clientIp(req);
 
 // Every way into /admin is counted in the same bucket: the login form and the
 // Authorization: Basic shortcut. A wrong Basic header is a wrong password and
 // must cost the same as a wrong form, or the panel is open to guessing.
-function adminAuth(req) {
+async function adminAuth(req) {
   const wantUser = process.env.PLATFORM_ADMIN_USER || '';
   const wantPass = process.env.PLATFORM_ADMIN_PASSWORD || '';
   if (!wantUser || !wantPass) return 'disabled';
-  if (parseCookies(req).sc_admin === adminCookieValue()) return 'ok';
+  const cookie = parseCookies(req).sc_admin;
+  if (cookie && store && await store.adminSessionAlive(adminTokenHash(cookie), adminFingerprint())) return 'ok';
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Basic ')) return 'deny';
   const key = adminThrottleKey(req);
@@ -1985,7 +2024,7 @@ async function handleAdmin(req, res, url) {
       return res.end('<meta charset="utf-8"><p dir="rtl">الخدمة بتجهّز، جرّب بعد لحظات.</p>');
     }
   }
-  const state = adminAuth(req);
+  const state = await adminAuth(req);
 
   // a locked panel answers nothing until the window passes, whichever way the
   // credentials arrived
@@ -1994,6 +2033,13 @@ async function handleAdmin(req, res, url) {
   if (held > 0 && state !== 'ok') {
     res.writeHead(429, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end('<meta charset="utf-8"><p dir="rtl" style="font:18px sans-serif;padding:40px;text-align:center">محاولات دخول كتير. جرّب تاني بعد ' + held + ' دقيقة.</p>');
+  }
+
+  if (url.pathname === '/admin/logout' && (req.method === 'POST' || req.method === 'GET')) {
+    const cookie = parseCookies(req).sc_admin;
+    if (cookie) await store.adminSessionDrop(adminTokenHash(cookie));
+    res.writeHead(302, { 'Set-Cookie': adminCookieHeader(req, '', 0), Location: '/admin' });
+    return res.end();
   }
 
   if (url.pathname === '/admin/login' && req.method === 'POST') {
@@ -2005,7 +2051,13 @@ async function handleAdmin(req, res, url) {
     if (ok) {
       clearFailures(adminKey);
       softUser.delete('admin');
-      res.writeHead(302, { 'Set-Cookie': `sc_admin=${adminCookieValue()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`, Location: '/admin' });
+      const token = newSessionToken() + newSessionToken();
+      await store.adminSessionCreate(adminTokenHash(token), adminFingerprint(),
+        new Date(Date.now() + ADMIN_SESSION_HOURS * 3600 * 1000));
+      res.writeHead(302, {
+        'Set-Cookie': adminCookieHeader(req, token, ADMIN_SESSION_HOURS * 3600),
+        Location: '/admin',
+      });
       return res.end();
     }
     noteFailure(adminKey, req, 'admin');
@@ -2018,7 +2070,8 @@ async function handleAdmin(req, res, url) {
     return res.end('<meta charset="utf-8"><p dir="rtl">لوحة إدارة النظام متوقفة: اضبط PLATFORM_ADMIN_USER و PLATFORM_ADMIN_PASSWORD.</p>');
   }
   if (state === 'deny') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    // not signed in is a 401, not a 200 that happens to contain a form
+    res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>دخول إدارة النظام</title>
 <style>body{font-family:system-ui,sans-serif;background:#0f1b2b;color:#eaf2fb;display:grid;place-items:center;height:100vh;margin:0}
 form{background:#16263a;padding:24px;border-radius:14px;width:300px}
@@ -2616,8 +2669,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/tv/')) return await serveTv(req, res, url);
     return await serveStatic(req, res, url);
   } catch (err) {
+    const status = err && err.status ? Number(err.status) : 500;
+    if (status === 413) {
+      if (!res.headersSent) sendJson(res, 413, { error: 'الملف كبير عن الحد المسموح.' });
+      else res.end();
+      return;
+    }
     console.error('request failed', err);
-    if (!res.headersSent) sendJson(res, 500, { error: 'حصل خطأ في السيرفر.' });
+    if (!res.headersSent) sendJson(res, status >= 400 && status < 600 ? status : 500, { error: 'حصل خطأ في السيرفر.' });
     else res.end();
   }
 });

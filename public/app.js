@@ -200,7 +200,7 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">secure-2026-12-18b</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نظام السنتر · البيانات محفوظة على السيرفر</div><div class="drawer-ver">secure-2026-12-18c</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
   try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(window.OfflineAtt)OfflineAtt.saveSession(me);if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
@@ -214,7 +214,11 @@ async function login(form){
   try { const r=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:fd.get('username'),password:fd.get('password'),center_code:fd.get('center_code')||null})});state.user=r.user;state.csrf=r.csrf_token;if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';else state.page='dashboard';const m=await api('/api/auth/me');state.center=m.center;if(window.OfflineAtt)OfflineAtt.saveSession({user:r.user,center:m.center});await renderPage(); }
   catch(e){toast(uiError(e),true);}
 }
-async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}if(window.OfflineAtt)OfflineAtt.clearSession();state.user=null;state.csrf='';renderLogin();}
+async function logout(){try{await api('/api/auth/logout',{method:'POST',body:'{}'});}catch{}
+  // a shared phone must not keep the centre's name, students or marks after logout
+  if(window.OfflineAtt){try{OfflineAtt.clearSession();if(OfflineAtt.clearAll)await OfflineAtt.clearAll();}catch(e){}}
+  try{localStorage.removeItem('cs.session');}catch(e){}
+  state.user=null;state.csrf='';renderLogin();}
 async function navigate(page){state.page=page;state.mobileNav=false;await renderPage();}
 async function renderPage(){
   let html='';
@@ -1305,7 +1309,13 @@ function handleLogoFile(file){
     img.onerror=()=>toast('تعذر فتح الصورة. جرّب صورة تانية',true);
     img.onload=()=>{const S=512;const c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,S,S);
       const r=Math.min(S/img.width,S/img.height);const w=img.width*r,hh=img.height*r;x.drawImage(img,(S-w)/2,(S-hh)/2,w,hh);
-      let data=c.toDataURL('image/png');if(data.length>700000)data=c.toDataURL('image/jpeg',.88);
+      let data=c.toDataURL('image/png');
+      // the logo rides inside the settings document, so keep it small: png first,
+      // then a smaller jpeg, and a clear answer if it is still too heavy
+      if(data.length>260000)data=c.toDataURL('image/jpeg',.85);
+      if(data.length>260000){const S2=384;const c2=document.createElement('canvas');c2.width=c2.height=S2;const x2=c2.getContext('2d');x2.fillStyle='#fff';x2.fillRect(0,0,S2,S2);
+        const r2=Math.min(S2/img.width,S2/img.height);const w2=img.width*r2,h2=img.height*r2;x2.drawImage(img,(S2-w2)/2,(S2-h2)/2,w2,h2);data=c2.toDataURL('image/jpeg',.82);}
+      if(data.length>270000){toast('اللوجو كبير — جرّب صورة أصغر أو أوضح',true);return;}
       try{saveSettingsAndRefresh({logo:data},'تم تغيير اللوجو');}catch(e){toast(uiError(e),true);}};
     img.src=fr.result;};
   fr.readAsDataURL(file);
@@ -4105,6 +4115,17 @@ boot();
   function clearSession() {
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
+  // Signing out on a shared phone has to take the centre's roster with it.
+  async function clearAll() {
+    clearSession();
+    try {
+      const db = await openDb();
+      const tx = db.transaction(['snap', 'queue'], 'readwrite');
+      tx.objectStore('snap').clear();
+      tx.objectStore('queue').clear();
+      await new Promise((res) => { tx.oncomplete = res; tx.onerror = res; tx.onabort = res; });
+    } catch (e) { /* nothing stored is fine */ }
+  }
   function restoreSession() {
     const s = cachedSession();
     if (!s) return false;
@@ -4344,6 +4365,7 @@ boot();
     saveSession: saveSession,
     restoreSession: restoreSession,
     clearSession: clearSession,
+    clearAll: clearAll,
     cachedSession: cachedSession,
     saveGroups: saveGroups,
     cachedGroups: cachedGroups,
