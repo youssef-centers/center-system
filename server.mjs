@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-18a';
+const BUILD = 'secure-2026-12-18b';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -586,6 +586,7 @@ async function handleApi(req, res, url) {
   }
 
   if (p === '/api/settings') {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'الإعدادات للمالك والسكرتارية بس.' });
     if (method === 'GET') return sendJson(res, 200, maskSettings(doc.settings || {}));
     if (method === 'POST') {
       if (user.role !== 'owner') return sendJson(res, 403, { error: 'الإعدادات متاحة للمالك فقط.' });
@@ -619,7 +620,7 @@ async function handleApi(req, res, url) {
 
   /* ---- this month against last month ---- */
   if (p === '/api/compare' && method === 'GET') {
-    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية هذه المقارنة.' });
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'المقارنة دي للمالك والسكرتارية بس.' });
     const today = todayISO();
     const monthOf = (iso) => String(iso || '').slice(0, 7);
     const thisMonth = monthOf(today);
@@ -1328,12 +1329,16 @@ async function handleApi(req, res, url) {
       const list = doc.exams.filter((x) => (!gid || x.group_id === gid) && mine(groupOf(x.group_id))).map(summary);
       return sendJson(res, 200, { exams: list,
         groups: (doc.groups || []).filter((g) => g.active !== 0 && mine(g)).map((g) => ({ id: g.id, name: g.name })),
-        students: (doc.students || []).filter((x) => x.status !== 'archived').map((x) => ({ id: x.id, name: x.name, code: x.code })) });
+        students: (doc.students || []).filter((x) => x.status !== 'archived')
+          .filter((x) => user.role !== 'teacher' || (doc.enrollments || []).some((e) => e.student_id === x.id
+            && e.status !== 'dropped' && mine(groupOf(e.group_id))))
+          .map((x) => ({ id: x.id, name: x.name, code: x.code })) });
     }
 
     if (p === '/api/exams' && method === 'POST') {
       const g = groupOf(body.group_id);
       if (!g.id) return sendJson(res, 400, { error: 'اختر المجموعة أولًا.' });
+      if (!mine(g)) return sendJson(res, 403, { error: 'المجموعة دي مش بتاعتك.' });
       const title = String(body.title || '').trim();
       if (!title) return sendJson(res, 400, { error: 'اكتب اسم الامتحان.' });
       const month = String(body.month || '').slice(0, 7);
@@ -1399,8 +1404,10 @@ async function handleApi(req, res, url) {
     const view = (m) => {
       const st = studentOf(m.student_id);
       const g = groupOf(m.group_id);
-      return Object.assign({}, m, { student_name: st.name || '', student_code: st.code || '', group_name: g.name || '',
+      const row = Object.assign({}, m, { student_name: st.name || '', student_code: st.code || '', group_name: g.name || '',
         guardian_phone: st.guardian_phone || '', is_today: m.date === today, past: String(m.date) < today });
+      if (user.role === 'teacher') delete row.guardian_phone;
+      return row;
     };
 
     if (p === '/api/makeups' && method === 'GET') {
@@ -1428,7 +1435,10 @@ async function handleApi(req, res, url) {
         return Object.assign({ student_name: st.name || '', student_code: st.code || '', guardian_phone: st.guardian_phone || '' }, r);
       });
       return sendJson(res, 200, { date: today, booked, owed,
-        students: (doc.students || []).filter((x) => x.status !== 'archived').map((x) => ({ id: x.id, name: x.name, code: x.code })),
+        students: (doc.students || []).filter((x) => x.status !== 'archived')
+          .filter((x) => user.role !== 'teacher' || (doc.enrollments || []).some((e) => e.student_id === x.id
+            && e.status !== 'dropped' && mine(groupOf(e.group_id))))
+          .map((x) => ({ id: x.id, name: x.name, code: x.code })),
         groups: (doc.groups || []).filter((g) => g.active !== 0 && mine(g)).map((g) => ({ id: g.id, name: g.name })) });
     }
 
@@ -1437,6 +1447,7 @@ async function handleApi(req, res, url) {
       if (!st.id) return sendJson(res, 400, { error: 'اختر الطالب أولًا.' });
       const g = groupOf(body.group_id);
       if (!g.id) return sendJson(res, 400, { error: 'اختر المجموعة أولًا.' });
+      if (!mine(g)) return sendJson(res, 403, { error: 'المجموعة دي مش بتاعتك.' });
       const date = String(body.date || '').slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return sendJson(res, 400, { error: 'اختار تاريخ الحصة.' });
       const time = String(body.time || '').slice(0, 5);
@@ -1458,6 +1469,7 @@ async function handleApi(req, res, url) {
     if (m && (method === 'PUT' || method === 'POST')) {
       const entry = doc.makeups.find((x) => x.id === m[1]);
       if (!entry) return sendJson(res, 404, { error: 'الحجز غير موجود.' });
+      if (!mine(groupOf(entry.group_id))) return sendJson(res, 403, { error: 'الحجز ده مش بتاع مجموعاتك.' });
       const status = String(body.status || '');
       if (['done', 'cancelled', 'booked'].indexOf(status) < 0) return sendJson(res, 400, { error: 'حالة غير معروفة.' });
       entry.status = status;
@@ -1466,6 +1478,8 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, view(entry));
     }
     if (m && method === 'DELETE') {
+      const gone = doc.makeups.find((x) => x.id === m[1]);
+      if (gone && !mine(groupOf(gone.group_id))) return sendJson(res, 403, { error: 'الحجز ده مش بتاع مجموعاتك.' });
       doc.makeups = doc.makeups.filter((x) => x.id !== m[1]);
       await store.saveCenter(center.id, doc);
       return sendJson(res, 200, { ok: true });
@@ -1474,7 +1488,7 @@ async function handleApi(req, res, url) {
 
   /* ---- how each teacher's groups are actually doing ---- */
   if (p === '/api/teachers/performance' && method === 'GET') {
-    if (user.role === 'student' || user.role === 'parent') return sendJson(res, 403, { error: 'هذا الحساب لا يملك صلاحية عرض أداء المعلمين.' });
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'أداء المعلمين للمالك والسكرتارية بس.' });
     const today = todayISO();
     const days = Math.max(7, Math.min(180, Number(url.searchParams.get('days') || 30)));
     const since = new Date(new Date(today + 'T00:00:00Z').getTime() - days * 86400000).toISOString().slice(0, 10);
@@ -1627,9 +1641,17 @@ async function handleApi(req, res, url) {
     streaks.forEach((r) => withFollowUp(r, r.last_absent));
     makeups.forEach((r) => withFollowUp(r, r.last_absent));
 
-    return sendJson(res, 200, { date: today, absences, dues, makeups, streaks: streaks.slice(0, 20),
-      counts: { absences: absences.length, dues: dues.length, makeups: makeups.length, streaks: streaks.length,
-        dues_total: Math.round(dues.reduce((a, r) => a + r.balance, 0)) } });
+    // A teacher sees his own groups only, and no money and no guardian numbers:
+    // those belong to the office, not to the classroom screen.
+    const noGuardian = (r) => { const o = Object.assign({}, r); delete o.guardian_phone; delete o.guardian_name; return o; };
+    const hide = user.role === 'teacher';
+    const outAbs = hide ? absences.map(noGuardian) : absences;
+    const outDues = hide ? [] : dues;
+    const outMake = hide ? makeups.map(noGuardian) : makeups;
+    const outStreaks = hide ? streaks.map(noGuardian) : streaks;
+    return sendJson(res, 200, { date: today, absences: outAbs, dues: outDues, makeups: outMake, streaks: outStreaks.slice(0, 20),
+      counts: { absences: outAbs.length, dues: outDues.length, makeups: outMake.length, streaks: outStreaks.length,
+        dues_total: Math.round(outDues.reduce((a, r) => a + r.balance, 0)) } });
   }
 
   /* ---- adding students straight into a group ---- */
@@ -1780,8 +1802,13 @@ async function handleApi(req, res, url) {
     if (kind === 'invoices') return sendXlsx(res, `الفواتير-${stamp}.xlsx`, toXlsxBuffer(invoicesSheet(doc)));
     if (kind === 'payments') return sendXlsx(res, `المدفوعات-${stamp}.xlsx`, toXlsxBuffer(paymentsSheet(doc)));
     if (kind === 'attendance') {
-      const gid = url.searchParams.get('group_id') || (doc.groups || [])[0] && (doc.groups || [])[0].id;
+      const myGroups = (doc.groups || []).filter((g) => user.role !== 'teacher' || g.teacher_id === user.id);
+      const gid = url.searchParams.get('group_id') || (myGroups[0] && myGroups[0].id);
       if (!gid) return sendJson(res, 400, { error: 'مفيش مجموعات بعد.' });
+      if (user.role === 'teacher') {
+        const own = (doc.groups || []).find((g) => g.id === gid);
+        if (!own || own.teacher_id !== user.id) return sendJson(res, 403, { error: 'تصدير الحضور لمجموعاتك بس.' });
+      }
       const month = url.searchParams.get('month') || todayISO().slice(0, 7);
       return sendXlsx(res, `الحضور-${monthLabel(month)}.xlsx`, toXlsxBuffer(attendanceSheet(doc, gid, month)));
     }
@@ -1846,6 +1873,7 @@ async function handleApi(req, res, url) {
 
   /* ---- WhatsApp outbox (dry until a centre adds its credentials) ---- */
   if (p === '/api/wa/log' && method === 'GET') {
+    if (user.role !== 'owner' && user.role !== 'secretary') return sendJson(res, 403, { error: 'سجل الواتساب للمالك والسكرتارية بس.' });
     const [rows, counts] = await Promise.all([store.waLog(center.id, 30), store.waCounts(center.id)]);
     const cfg = waConfig(doc.settings || {});
     return sendJson(res, 200, {
