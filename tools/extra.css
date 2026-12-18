@@ -491,14 +491,7 @@ html.gv-open{overflow:hidden}
 
 /* ---------- 360: the five screens reviewed on a phone ---------- */
 @media(max-width:760px){
-  /* the invoice row put "عرض / طباعة" and "تسجيل دفع" side by side, which made
-     the table 471px wide inside a 294px card; stacked, the row fits the screen */
-  .tbl.t-inv .data-table td:last-child,.tbl.t-inv .data-table th:last-child{white-space:normal;width:auto;min-width:0}
-  .tbl.t-inv .data-table td:last-child .actions{flex-direction:column;align-items:stretch;gap:4px}
-  .tbl.t-inv .data-table td:last-child .btn,.tbl.t-inv .data-table td:last-child .link-btn{width:100%;justify-content:center;white-space:normal}
-  /* a table that scrolls sideways inside a card is worse than one that breathes */
-  .table-wrap{overflow:visible}
-  .data-table th,.data-table td{padding:9px 6px}
   /* a 23px link is not something a thumb can hit */
   .data-table .link-btn{min-height:32px;display:inline-flex;align-items:center;padding:5px 2px}
+  .data-table th,.data-table td{padding:9px 6px}
 }
