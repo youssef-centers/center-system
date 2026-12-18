@@ -2128,7 +2128,7 @@ window.DEMO_QR = {"S00005":"data:image/svg+xml;charset=utf-8,%3C%3Fxml%20version
   var banner = document.getElementById('demo-banner');
   var has = !!(window.DEMO && window.DEMO.hasStorage);
   banner.innerHTML = has
-    ? 'نسخة تجريبية — البيانات محفوظة على المتصفح'
+    ? 'نسخة تجريبية — البيانات محفوظة في حساب السنتر'
     : 'نسخة تجريبية — البيانات وهمية والتغييرات مؤقتة';
   function setBannerHeight() {
     document.documentElement.style.setProperty('--demo-banner-h', banner.offsetHeight + 'px');
@@ -2255,7 +2255,7 @@ function shell(content) {
   $('#app').innerHTML=`<div class="app-shell">
     <header class="topbar"><button class="mobile-menu" data-action="toggle-nav" aria-label="القائمة">${ico('menu')}</button><div class="top-brand">${brandMark()}<strong>${h(centerNameNow())}</strong></div>
     <div class="topbar-spacer"></div><div class="top-user"><div class="user-avatar">${h((state.user.name||'م').slice(0,1))}</div><div class="user-name">${h(state.user.name)}</div><span class="role-chip">${ROLE[state.user.role]||state.user.role}</span></div><button class="logout-btn" data-action="logout">تسجيل الخروج</button></header>
-    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">نسخة تجريبية 1.13 · البيانات محفوظة على هذا المتصفح</div><div class="drawer-ver">__BUILD__</div></aside><main class="main" id="main">${content}</main></div></div>`;
+    <div class="layout"><aside class="sidebar ${state.mobileNav?'open':''}" id="sidebar"><div class="drawer-head"><span class="nav-label">القائمة الرئيسية</span><button class="drawer-close" type="button" aria-label="إغلاق القائمة">✕</button></div><div class="nav-list">${nav.map(([id,icon,label])=>`<button class="nav-btn ${state.page===id?'active':''}" data-page="${id}"><span class="nav-icon">${ico(icon)}</span>${label}</button>`).join('')}</div><div class="divider"></div><div class="small muted" style="padding:8px 12px">البيانات محفوظة في حساب السنتر</div><div class="drawer-ver">__BUILD__</div></aside><main class="main" id="main">${content}</main></div></div>`;
 }
 async function boot(){
   try { const me=await api('/api/auth/me'); state.user=me.user;state.center=me.center;state.csrf=me.csrf_token;if(window.OfflineAtt)OfflineAtt.saveSession(me);if(state.user.role==='parent')state.page='parent';else if(state.user.role==='student')state.page='my-grades';await renderPage(); }
@@ -2316,7 +2316,7 @@ async function dashboardPage(){
   const shortcuts=isTeacher
     ?`<button class="btn btn-secondary" data-page="attendance">${ico('attendance')} تسجيل الحضور</button><button class="btn btn-secondary" data-page="grades">${ico('reports')} إدخال الدرجات</button><button class="btn btn-secondary" data-page="wallet">${ico('wallet')} محفظتي</button>`
     :`<button class="btn btn-secondary" data-page="students">${ico('students')} تسجيل طالب جديد</button><button class="btn btn-secondary" data-page="attendance">${ico('attendance')} تسجيل الحضور</button><button class="btn btn-secondary" data-page="grades">${ico('reports')} إدخال الدرجات</button><button class="btn btn-secondary" data-page="finance">${ico('wallet')} تسجيل دفعة</button><button class="btn btn-secondary" data-page="groups">${ico('groups')} إنشاء مجموعة</button>`;
-  const passForm=`<div class="divider"></div><h3 style="font-size:14px">تغيير كلمة المرور</h3><form id="change-password-form" class="grid"><div class="field"><label>كلمة المرور الحالية</label><input name="current_password" type="password" required></div><div class="field"><label>كلمة المرور الجديدة (8 حروف على الأقل)</label><input name="new_password" type="password" minlength="8" required></div><button class="btn btn-primary">تحديث كلمة المرور</button></form><div class="divider"></div><p class="small muted">تظهر بيانات كل مستخدم وفق صلاحيات دوره، والبيانات محفوظة على هذا المتصفح — نسخة تجريبية.</p>`;
+  const passForm=`<div class="divider"></div><h3 style="font-size:14px">تغيير كلمة المرور</h3><form id="change-password-form" class="grid"><div class="field"><label>كلمة المرور الحالية</label><input name="current_password" type="password" required></div><div class="field"><label>كلمة المرور الجديدة (8 حروف على الأقل)</label><input name="new_password" type="password" minlength="8" required></div><button class="btn btn-primary">تحديث كلمة المرور</button></form><div class="divider"></div><p class="small muted">تظهر بيانات كل مستخدم وفق صلاحيات دوره، والبيانات محفوظة في حساب السنتر.</p>`;
   const panels=isTeacher
     ?`<div class="grid content-grid">${panel('اختصارات العمل',`<div class="grid">${shortcuts}</div>`+passForm)}</div>`
     :`<div class="grid content-grid">${panel('آخر نشاط بالنظام',recent)}${panel('اختصارات العمل',`<div class="grid">${shortcuts}</div>`+passForm)}</div>`;
@@ -2647,7 +2647,7 @@ async function reportsPage(){
 async function auditPage(){
   const logs=await api('/api/audit');
   try{const gs=await getGroups();state.groupLookup=Object.fromEntries(gs.map(g=>[g.id,g.name]));}catch(e){}
-  return pageHead('سجل مراقبة النظام','سجل موحّد للعمليات التي نفذها المستخدمون على هذا المتصفح. لا توجد وظيفة لحذف السجل من الواجهة.')+panel(`آخر العمليات (${logs.length})`,`<div class="search-row"><input class="search-input" id="audit-search" placeholder="ابحث بالمستخدم أو نوع العملية"></div><div id="audit-list">${auditMarkup(logs)}</div>`);
+  return pageHead('سجل مراقبة النظام','سجل موحّد للعمليات التي نفذها المستخدمون على حساب السنتر. لا توجد وظيفة لحذف السجل من الواجهة.')+panel(`آخر العمليات (${logs.length})`,`<div class="search-row"><input class="search-input" id="audit-search" placeholder="ابحث بالمستخدم أو نوع العملية"></div><div id="audit-list">${auditMarkup(logs)}</div>`);
 }
 const ENTITY_LABELS=(window.DEMO&&window.DEMO.entityLabels)||{};
 const AUDIT_FIELDS={name:'الاسم',code:'الكود',subject:'المادة',grade:'الصف الدراسي',
@@ -3349,11 +3349,11 @@ async function settingsPage(){
   if(state.user.role!=='owner')return '<div class="panel"><h2>هذه الشاشة للمالك فقط</h2></div>';
   const s=SET();const color=s.color||DEFAULT_COLOR;
   const swatches=['#1763a6','#0f6b4a','#6a3fb5','#b4492b','#a66b08','#c53c4b','#2f4858'].map(c=>`<button type="button" class="swatch${c.toLowerCase()===color.toLowerCase()?' on':''}" data-color="${c}" style="background:${c}" aria-label="لون ${c}"></button>`).join('');
-  return pageHead('الإعدادات','تخصيص اسم السنتر واللوجو واللون. تتحفظ على هذا المتصفح وتفضل بعد إعادة التحميل.')+
+  return pageHead('الإعدادات','تخصيص اسم السنتر واللوجو واللون. التغييرات بتتحفظ في حساب السنتر وتظهر على كل الأجهزة.')+
   panel('اسم السنتر',`<form id="center-name-form" class="settings-row"><div class="field" style="flex:1 1 220px;margin:0"><label for="center-name-input">الاسم</label><input id="center-name-input" name="center_name" maxlength="60" value="${h(centerNameNow())}"></div><button type="button" class="btn btn-primary" data-action="save-center-name">حفظ الاسم</button></form><p class="small muted" style="margin-top:10px">يظهر في الشريط العلوي وشاشة الدخول والفواتير والإيصالات واسم التطبيق على الشاشة الرئيسية.</p>`)+
-  panel('لوجو السنتر',`<div class="settings-row"><div class="logo-preview">${brandMark('width:84px;height:84px;border-radius:22px;font-size:28px')}</div><div class="settings-actions"><label class="btn btn-primary" for="logo-input" id="logo-btn">تغيير اللوجو</label><input type="file" id="logo-input" accept="image/*" class="visually-hidden">${s.logo?'<button type="button" class="btn btn-ghost" data-action="remove-logo">إزالة اللوجو</button>':''}</div></div><p class="small muted" style="margin-top:10px">اختر صورة من التليفون. بتتقصّر تلقائيًا وتتحفظ في المتصفح، وتظهر في كل الشاشات وفي أيقونة التطبيق.${s.logo?'':' من غير صورة بتفضل علامة SC.'}</p>`)+
+  panel('لوجو السنتر',`<div class="settings-row"><div class="logo-preview">${brandMark('width:84px;height:84px;border-radius:22px;font-size:28px')}</div><div class="settings-actions"><label class="btn btn-primary" for="logo-input" id="logo-btn">تغيير اللوجو</label><input type="file" id="logo-input" accept="image/*" class="visually-hidden">${s.logo?'<button type="button" class="btn btn-ghost" data-action="remove-logo">إزالة اللوجو</button>':''}</div></div><p class="small muted" style="margin-top:10px">اختر صورة من التليفون. بتتقصّر تلقائيًا وتتحفظ في حساب السنتر، وتظهر في كل الشاشات وفي أيقونة التطبيق.${s.logo?'':' من غير صورة بتفضل علامة SC.'}</p>`)+
   panel('اللون الأساسي',`<div class="swatches">${swatches}<label class="swatch custom" title="لون آخر"><input type="color" id="color-input" value="${h(color)}" aria-label="اختيار لون"><span>+</span></label></div>${s.color?'<button type="button" class="btn btn-ghost btn-sm" style="margin-top:12px" data-action="reset-color">رجوع للون الافتراضي</button>':''}`)+
-  panel('تثبيت التطبيق على الشاشة الرئيسية',`<p class="small" style="margin:0;line-height:1.9">على أندرويد (كروم): القائمة ⋮ ثم «إضافة إلى الشاشة الرئيسية». على آيفون (سفاري): زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». الأيقونة والاسم بيتاخدوا من اللوجو واسم السنتر اللي فوق. النسخة دي ملف واحد، فمش بتشتغل أوفلاين بالكامل.</p>`);
+  panel('تثبيت التطبيق على الشاشة الرئيسية',`<p class="small" style="margin:0;line-height:1.9">على أندرويد (كروم): القائمة ⋮ ثم «إضافة إلى الشاشة الرئيسية». على آيفون (سفاري): زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». الأيقونة والاسم بيتاخدوا من اللوجو واسم السنتر اللي فوق. النظام بيفتح من غير نت، وتسجيل الحضور بيتحفظ على الجهاز وبيتزامن لوحده أول ما النت يرجع.</p>`);
 }
 function handleLogoFile(file){
   if(!file)return;
