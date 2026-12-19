@@ -2,6 +2,7 @@
 // Locally it runs on PGlite (Postgres compiled to WASM); in production it points at a
 // managed Postgres through DATABASE_URL. Same SQL both places.
 import { randomUUID } from 'node:crypto';
+import { gzipSync, gunzipSync } from 'node:zlib';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS centers (
@@ -68,6 +69,9 @@ const MIGRATIONS = `
 ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan text;
 ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan_expires_at timestamptz;
 ALTER TABLE centers ADD COLUMN IF NOT EXISTS plan_note text;
+-- the centre document is stored gzipped in this text column: it is what the app
+-- reads and writes, and it is a fifth of the size of the jsonb on the wire
+ALTER TABLE centers ADD COLUMN IF NOT EXISTS data_z text;
 -- the TV link now comes in two shapes: the attendance screen and the honour board
 ALTER TABLE tv_links ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'attendance';
 `;
@@ -112,31 +116,59 @@ export async function openStore(opts = {}) {
   }
 
   const asDoc = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+  // the document travels to the database gzipped, base64 in a text column, so a
+  // two megabyte centre costs about three hundred kilobytes instead of two.
+  const packDoc = (doc) => gzipSync(Buffer.from(JSON.stringify(doc), 'utf8'), { level: 6 }).toString('base64');
+  const unpackDoc = (z) => JSON.parse(gunzipSync(Buffer.from(String(z), 'base64')).toString('utf8'));
+
+  // Every API call used to pull the whole centre document out of the database.
+  // With a real centre that is a couple of megabytes a request, and it is what
+  // ran the managed Postgres out of its monthly transfer allowance. The document
+  // is now kept in this process and re-read only when updated_at moves, which a
+  // stamp query answers in a few bytes. Each caller gets its own copy so two
+  // requests can never write through the same object.
+  const docCache = new Map();
+  const CACHE_MAX = 40;
+  const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+  const cachePut = (id, stamp, doc) => {
+    if (docCache.size >= CACHE_MAX) docCache.delete(docCache.keys().next().value);
+    docCache.set(id, { stamp, doc });
+  };
+  const readDoc = async (id, stamp) => {
+    const hit = docCache.get(id);
+    if (hit && hit.stamp === stamp) return clone(hit.doc);
+    const r = await q('SELECT data_z, data FROM centers WHERE id = $1', [id]);
+    const row = r.rows[0] || {};
+    const doc = row.data_z ? unpackDoc(row.data_z) : asDoc(row.data);
+    cachePut(id, stamp, doc);
+    return clone(doc);
+  };
 
   return {
     async getCenterByCode(code) {
-      const r = await q('SELECT id, code, name, data FROM centers WHERE lower(code) = lower($1)', [String(code || '').trim()]);
+      const r = await q('SELECT id, code, name, updated_at FROM centers WHERE lower(code) = lower($1)', [String(code || '').trim()]);
       if (!r.rows.length) return null;
       const row = r.rows[0];
-      return { id: row.id, code: row.code, name: row.name, data: asDoc(row.data) };
+      return { id: row.id, code: row.code, name: row.name, data: await readDoc(row.id, String(row.updated_at)) };
     },
     async getCenterById(id) {
-      const r = await q('SELECT id, code, name, data FROM centers WHERE id = $1', [id]);
+      const r = await q('SELECT id, code, name, updated_at FROM centers WHERE id = $1', [id]);
       if (!r.rows.length) return null;
       const row = r.rows[0];
-      return { id: row.id, code: row.code, name: row.name, data: asDoc(row.data) };
+      return { id: row.id, code: row.code, name: row.name, data: await readDoc(row.id, String(row.updated_at)) };
     },
     async createCenter({ id, code, name, data }) {
       const centerId = id || `ctr-${randomUUID()}`;
-      await q('INSERT INTO centers (id, code, name, data) VALUES ($1, $2, $3, $4::jsonb)', [
-        centerId, code, name, JSON.stringify(data),
-      ]);
+      const r = await q(`INSERT INTO centers (id, code, name, data, data_z) VALUES ($1, $2, $3, '{}'::jsonb, $4)
+        RETURNING updated_at`, [centerId, code, name, packDoc(data)]);
+      cachePut(centerId, String(r.rows[0] && r.rows[0].updated_at), clone(data));
       return { id: centerId, code, name, data };
     },
     async saveCenter(id, data) {
-      await q('UPDATE centers SET data = $2::jsonb, name = $3, updated_at = now() WHERE id = $1', [
-        id, JSON.stringify(data), (data.me && data.me.center && data.me.center.name) || 'السنتر',
-      ]);
+      const name = (data.me && data.me.center && data.me.center.name) || 'السنتر';
+      const r = await q(`UPDATE centers SET data_z = $2, data = '{}'::jsonb, name = $3, updated_at = now()
+        WHERE id = $1 RETURNING updated_at`, [id, packDoc(data), name]);
+      cachePut(id, String(r.rows[0] && r.rows[0].updated_at), clone(data));
     },
     async listCenters() {
       const r = await q(`SELECT c.id, c.code, c.name, c.created_at, c.plan, c.plan_expires_at,

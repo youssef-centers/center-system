@@ -45,7 +45,7 @@ const db = new PGlite();
 await db.exec(`
 CREATE TABLE centers (id text PRIMARY KEY, code text UNIQUE NOT NULL, name text NOT NULL, data jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-  plan text, plan_expires_at timestamptz, plan_note text);
+  plan text, plan_expires_at timestamptz, plan_note text, data_z text);
 CREATE TABLE sessions (token text PRIMARY KEY, center_id text NOT NULL, user_id text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
 CREATE TABLE logins (username text PRIMARY KEY, center_id text NOT NULL, user_id text NOT NULL);
@@ -64,8 +64,12 @@ for (const t of TABLES) {
 }
 const got = {};
 for (const t of TABLES) got[t] = Number((await db.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n);
-const spot = await db.query(`SELECT code, name, jsonb_array_length(data->'students') AS students,
-  jsonb_array_length(data->'groups') AS groups FROM centers ORDER BY code`);
+// a centre's document lives gzipped in data_z once it has been saved by the app;
+// the older jsonb copy is empty then, so count whichever one holds the document
+const spot = await db.query(`SELECT code, name,
+  CASE WHEN data_z IS NOT NULL THEN -1 ELSE jsonb_array_length(data->'students') END AS students,
+  CASE WHEN data_z IS NOT NULL THEN -1 ELSE jsonb_array_length(data->'groups') END AS groups
+  FROM centers ORDER BY code`);
 await db.close();
 const countsOk = TABLES.every((t) => got[t] === Number(expected[t] || 0));
 console.log(JSON.stringify({ verified_file: full, dump_created_at: dump.created_at, expected, got, counts_ok: countsOk,

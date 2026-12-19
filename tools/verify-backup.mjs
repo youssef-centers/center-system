@@ -65,10 +65,16 @@ for (const t of order) {
 }
 
 // A restored centre must still open its own document.
-const first = await db.query('SELECT name, code, jsonb_array_length(data->\'students\') AS students FROM centers LIMIT 1');
+const first = await db.query('SELECT name, code, data_z, jsonb_array_length(data->\'students\') AS students FROM centers LIMIT 1');
 if (first.rows.length) {
   const c = first.rows[0];
-  console.log(`spot check: centre ${c.code} (${c.name}) has ${c.students} students inside its document`);
+  if (c.data_z) {
+    const { gunzipSync } = await import('node:zlib');
+    const doc = JSON.parse(gunzipSync(Buffer.from(c.data_z, 'base64')).toString('utf8'));
+    console.log(`spot check: centre ${c.code} (${c.name}) has ${(doc.students || []).length} students inside its packed document`);
+  } else {
+    console.log(`spot check: centre ${c.code} (${c.name}) has ${c.students} students inside its document`);
+  }
 }
 await db.close();
 console.log(ok ? 'RESTORE VERIFIED' : 'RESTORE MISMATCH');

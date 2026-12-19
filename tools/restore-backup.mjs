@@ -28,7 +28,7 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS centers (
   id text PRIMARY KEY, code text UNIQUE NOT NULL, name text NOT NULL, data jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-  plan text, plan_expires_at timestamptz, plan_note text);
+  plan text, plan_expires_at timestamptz, plan_note text, data_z text);
 CREATE TABLE IF NOT EXISTS sessions (
   token text PRIMARY KEY, center_id text NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
   user_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
