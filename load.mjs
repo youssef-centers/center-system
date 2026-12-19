@@ -4,7 +4,7 @@ import pg from 'pg';
 import { appendFileSync } from 'node:fs';
 
 const B = 'https://center-system-r1ck.onrender.com';
-const CODE = 'LOAD500';
+const CODE = process.argv[4] || 'LOAD500';
 const PHASE_SECONDS = Number(process.argv[2] || 95);
 const WORKERS = Number(process.argv[3] || 10);
 
@@ -114,11 +114,20 @@ async function worker() {
   }
 }
 
+let reported = false;
+function report(note) {
+  if (reported) return;
+  reported = true;
+  const byKind = {};
+  for (const [k, v] of Object.entries(stats.byKind)) byKind[k] = { n: v.n, mean: Math.round(v.sum / v.n), max: v.max, err: v.err };
+  const line = { at: new Date().toISOString(), phase_seconds: PHASE_SECONDS, workers: WORKERS, code: CODE,
+    note: note || '', requests: stats.requests, errors: stats.errors,
+    mean_ms: Math.round(stats.sum / Math.max(1, stats.requests)), max_ms: stats.max, byKind,
+    errorSamples: stats.errorSamples };
+  appendFileSync('/tmp/load-results.jsonl', JSON.stringify(line) + '\n');
+  console.log(JSON.stringify(line));
+}
+// a stalled queue must still produce numbers: print what we have and stop
+setTimeout(() => { report('watchdog: workers still in flight at deadline'); process.exit(0); }, (PHASE_SECONDS + 25) * 1000);
 await Promise.all(Array.from({ length: WORKERS }, () => worker()));
-const byKind = {};
-for (const [k, v] of Object.entries(stats.byKind)) byKind[k] = { n: v.n, mean: Math.round(v.sum / v.n), max: v.max, err: v.err };
-const line = { at: new Date().toISOString(), phase_seconds: PHASE_SECONDS, workers: WORKERS,
-  requests: stats.requests, errors: stats.errors, mean_ms: Math.round(stats.sum / Math.max(1, stats.requests)),
-  max_ms: stats.max, byKind, errorSamples: stats.errorSamples };
-appendFileSync('/tmp/load-results.jsonl', JSON.stringify(line) + '\n');
-console.log(JSON.stringify(line));
+report('');
