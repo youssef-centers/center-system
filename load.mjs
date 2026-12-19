@@ -23,12 +23,26 @@ async function session() {
   return { cookie, csrf: body.csrf_token, user: body.user };
 }
 
-const s0 = await session();
+let s0 = await session();
+for (let i = 0; i < 6 && !s0.cookie; i++) { await new Promise((r) => setTimeout(r, 3000)); s0 = await session(); }
+if (!s0.cookie) { console.log('login failed'); process.exit(1); }
 const H = (s) => ({ 'Content-Type': 'application/json', Cookie: s.cookie, 'x-csrf-token': s.csrf });
-const groups = await (await fetch(B + '/api/groups', { headers: { Cookie: s0.cookie } })).json();
-const glist = Array.isArray(groups) ? groups : groups.groups || [];
-const students = await (await fetch(B + '/api/students', { headers: { Cookie: s0.cookie } })).json();
-const slist = Array.isArray(students) ? students : students.students || [];
+async function listOf(path) {
+  for (let i = 0; i < 8; i++) {
+    try {
+      const r = await fetch(B + path, { headers: { Cookie: s0.cookie } });
+      const j = await r.json();
+      const arr = Array.isArray(j) ? j : (j.groups || j.students || []);
+      if (arr.length) return arr;
+      console.log('empty list from ' + path + ' (status ' + r.status + '), retry ' + i);
+    } catch (e) { console.log('list ' + path + ' failed: ' + e.message); }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  return [];
+}
+const glist = await listOf('/api/groups');
+const slist = await listOf('/api/students');
+if (!glist.length || !slist.length) { console.log('cannot start: empty groups/students'); process.exit(1); }
 const invoices = await (await fetch(B + '/api/finance/invoices', { headers: { Cookie: s0.cookie } })).json();
 const openInv = (Array.isArray(invoices) ? invoices : invoices.invoices || [])
   .filter((i) => Number(i.balance || 0) > 0).map((i) => ({ id: i.id, balance: Number(i.balance) }));

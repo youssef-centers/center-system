@@ -141,13 +141,14 @@ export async function openStore(opts = {}) {
   const docCache = new Map();
   const CACHE_MAX = 40;
   const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+  const CACHE_TTL_MS = 30000;
   const cachePut = (id, stamp, doc) => {
     if (docCache.size >= CACHE_MAX) docCache.delete(docCache.keys().next().value);
-    docCache.set(id, { stamp, doc });
+    docCache.set(id, { stamp, doc, at: Date.now() });
   };
   const readDoc = async (id, stamp) => {
     const hit = docCache.get(id);
-    if (hit && hit.stamp === stamp) return clone(hit.doc);
+    if (hit && hit.stamp === stamp && Date.now() - (hit.at || 0) < CACHE_TTL_MS) return clone(hit.doc);
     const r = await q('SELECT data_z, data FROM centers WHERE id = $1', [id]);
     const row = r.rows[0] || {};
     const doc = row.data_z ? unpackDoc(row.data_z) : asDoc(row.data);
@@ -157,24 +158,24 @@ export async function openStore(opts = {}) {
 
   return {
     async getCenterByCode(code) {
-      const r = await q('SELECT id, code, name, updated_at FROM centers WHERE lower(code) = lower($1)', [String(code || '').trim()]);
+      const r = await q('SELECT id, code, name, updated_at::text AS stamp FROM centers WHERE lower(code) = lower($1)', [String(code || '').trim()]);
       if (!r.rows.length) return null;
       const row = r.rows[0];
-      const data = await readDoc(row.id, String(row.updated_at));
-      return { id: row.id, code: row.code, name: row.name, data: stampDoc(data, row.updated_at) };
+      const data = await readDoc(row.id, String(row.stamp));
+      return { id: row.id, code: row.code, name: row.name, data: stampDoc(data, row.stamp) };
     },
     async getCenterById(id) {
-      const r = await q('SELECT id, code, name, updated_at FROM centers WHERE id = $1', [id]);
+      const r = await q('SELECT id, code, name, updated_at::text AS stamp FROM centers WHERE id = $1', [id]);
       if (!r.rows.length) return null;
       const row = r.rows[0];
-      const data = await readDoc(row.id, String(row.updated_at));
-      return { id: row.id, code: row.code, name: row.name, data: stampDoc(data, row.updated_at) };
+      const data = await readDoc(row.id, String(row.stamp));
+      return { id: row.id, code: row.code, name: row.name, data: stampDoc(data, row.stamp) };
     },
     async createCenter({ id, code, name, data }) {
       const centerId = id || `ctr-${randomUUID()}`;
       const r = await q(`INSERT INTO centers (id, code, name, data, data_z) VALUES ($1, $2, $3, '{}'::jsonb, $4)
-        RETURNING updated_at`, [centerId, code, name, packDoc(data)]);
-      cachePut(centerId, String(r.rows[0] && r.rows[0].updated_at), clone(data));
+        RETURNING updated_at::text AS stamp`, [centerId, code, name, packDoc(data)]);
+      cachePut(centerId, String(r.rows[0] && r.rows[0].stamp), clone(data));
       return { id: centerId, code, name, data };
     },
     async saveCenter(id, data) {
@@ -182,16 +183,16 @@ export async function openStore(opts = {}) {
       const expect = data && data.__stamp;
       const r = expect
         ? await q(`UPDATE centers SET data_z = $2, data = '{}'::jsonb, name = $3, updated_at = now()
-            WHERE id = $1 AND updated_at = $4 RETURNING updated_at`, [id, packDoc(data), name, String(expect)])
+            WHERE id = $1 AND updated_at = $4::timestamptz RETURNING updated_at::text AS stamp`, [id, packDoc(data), name, String(expect)])
         : await q(`UPDATE centers SET data_z = $2, data = '{}'::jsonb, name = $3, updated_at = now()
-            WHERE id = $1 RETURNING updated_at`, [id, packDoc(data), name]);
+            WHERE id = $1 RETURNING updated_at::text AS stamp`, [id, packDoc(data), name]);
       if (!r.rows.length) {
         const err = new Error('حد تاني كان بيحفظ نفس البيانات في نفس اللحظة، فالتعديل ده ما اتحفظش. جرّب تاني.');
         err.status = 409;
         err.conflict = true;
         throw err;
       }
-      const stamp = String(r.rows[0].updated_at);
+      const stamp = String(r.rows[0].stamp);
       cachePut(id, stamp, clone(data));
       stampDoc(data, stamp);
       return stamp;
