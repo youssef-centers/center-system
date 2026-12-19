@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-19a';
+const BUILD = 'secure-2026-12-19b';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -251,17 +251,27 @@ async function connectStore() {
 }
 storeReady = connectStore();
 const locks = new Map();
-async function withCenterLock(id, fn) {
+async function acquireCenterLock(id) {
   const prev = locks.get(id) || Promise.resolve();
   let release;
   const next = new Promise((r) => { release = r; });
   locks.set(id, prev.then(() => next));
   await prev;
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    release();
+    if (locks.get(id) === next) locks.delete(id);
+  };
+}
+
+async function withCenterLock(id, fn) {
+  const unlock = await acquireCenterLock(id);
   try {
     return await fn();
   } finally {
-    release();
-    if (locks.get(id) === next) locks.delete(id);
+    unlock();
   }
 }
 
@@ -567,6 +577,18 @@ async function handleApi(req, res, url) {
 
   const session = await store.getSession(token);
   if (!session) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
+  // A write request holds the centre's lock from the moment its copy of the
+  // document is read until its response is sent. Without that, two requests read
+  // the same copy, both change it, and the later save silently erases the earlier
+  // one: an invoice or a payment vanishing because a colleague saved at the same
+  // second. Reads stay lock-free and keep serving from the cache.
+  if (method !== 'GET' && method !== 'HEAD') {
+    const unlock = await acquireCenterLock(session.center_id);
+    let released = false;
+    const once = () => { if (!released) { released = true; unlock(); } };
+    res.on('finish', once);
+    res.on('close', once);
+  }
   const center = await store.getCenterById(session.center_id);
   if (!center) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
   const doc = center.data;
@@ -1775,7 +1797,7 @@ async function handleApi(req, res, url) {
     const engine = createEngine(doc, session.user_id, makeHooks(ctx));
     let created;
     try {
-      created = await withCenterLock(center.id, () => engine.api('/api/students', {
+      created = await engine.api('/api/students', {
         method: 'POST',
         body: JSON.stringify({
           name,
@@ -1783,7 +1805,7 @@ async function handleApi(req, res, url) {
           guardian_phone: String(body.guardian_phone || '').trim(),
           groups: [{ group_id: group.id, fee: Number(group.default_fee || 0), discount: 0, billing_cycle: group.billing_cycle || 'monthly' }],
         }),
-      }));
+      });
     } catch (err) {
       return sendJson(res, 400, { error: (err && err.message) || 'تعذر إضافة الطالب.' });
     }
@@ -1867,7 +1889,7 @@ async function handleApi(req, res, url) {
     });
     let out;
     try {
-      out = await withCenterLock(center.id, () => importTable({ kind, rows, doc, callApi }));
+      out = await importTable({ kind, rows, doc, callApi });
     } catch (err) {
       return sendJson(res, 400, { error: (err && err.message) || 'تعذر الاستيراد.' });
     }
@@ -1936,10 +1958,10 @@ async function handleApi(req, res, url) {
   const engine = createEngine(doc, session.user_id, makeHooks(ctx));
   let result;
   try {
-    result = await withCenterLock(center.id, async () => engine.api(p + url.search, {
+    result = await engine.api(p + url.search, {
       method,
       body: method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(body || {}),
-    }));
+    });
   } catch (err) {
     const status = err && err.status ? err.status : 400;
     return sendJson(res, status, { error: (err && err.message) || 'حصل خطأ.' });

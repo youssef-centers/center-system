@@ -127,6 +127,17 @@ export async function openStore(opts = {}) {
   // is now kept in this process and re-read only when updated_at moves, which a
   // stamp query answers in a few bytes. Each caller gets its own copy so two
   // requests can never write through the same object.
+  // A document carries the stamp of the row version it was read from. A save
+  // writes only if the row is still that version, so a writer holding an older
+  // copy can never overwrite a newer one: it gets a conflict instead of silently
+  // dropping someone else's invoice or payment.
+  const stampDoc = (doc, stamp) => {
+    if (!doc || typeof doc !== 'object') return doc;
+    try {
+      Object.defineProperty(doc, '__stamp', { value: String(stamp), enumerable: false, writable: true, configurable: true });
+    } catch (e) { /* frozen document: it simply saves unconditionally */ }
+    return doc;
+  };
   const docCache = new Map();
   const CACHE_MAX = 40;
   const clone = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
@@ -149,13 +160,15 @@ export async function openStore(opts = {}) {
       const r = await q('SELECT id, code, name, updated_at FROM centers WHERE lower(code) = lower($1)', [String(code || '').trim()]);
       if (!r.rows.length) return null;
       const row = r.rows[0];
-      return { id: row.id, code: row.code, name: row.name, data: await readDoc(row.id, String(row.updated_at)) };
+      const data = await readDoc(row.id, String(row.updated_at));
+      return { id: row.id, code: row.code, name: row.name, data: stampDoc(data, row.updated_at) };
     },
     async getCenterById(id) {
       const r = await q('SELECT id, code, name, updated_at FROM centers WHERE id = $1', [id]);
       if (!r.rows.length) return null;
       const row = r.rows[0];
-      return { id: row.id, code: row.code, name: row.name, data: await readDoc(row.id, String(row.updated_at)) };
+      const data = await readDoc(row.id, String(row.updated_at));
+      return { id: row.id, code: row.code, name: row.name, data: stampDoc(data, row.updated_at) };
     },
     async createCenter({ id, code, name, data }) {
       const centerId = id || `ctr-${randomUUID()}`;
@@ -166,9 +179,22 @@ export async function openStore(opts = {}) {
     },
     async saveCenter(id, data) {
       const name = (data.me && data.me.center && data.me.center.name) || 'السنتر';
-      const r = await q(`UPDATE centers SET data_z = $2, data = '{}'::jsonb, name = $3, updated_at = now()
-        WHERE id = $1 RETURNING updated_at`, [id, packDoc(data), name]);
-      cachePut(id, String(r.rows[0] && r.rows[0].updated_at), clone(data));
+      const expect = data && data.__stamp;
+      const r = expect
+        ? await q(`UPDATE centers SET data_z = $2, data = '{}'::jsonb, name = $3, updated_at = now()
+            WHERE id = $1 AND updated_at = $4 RETURNING updated_at`, [id, packDoc(data), name, String(expect)])
+        : await q(`UPDATE centers SET data_z = $2, data = '{}'::jsonb, name = $3, updated_at = now()
+            WHERE id = $1 RETURNING updated_at`, [id, packDoc(data), name]);
+      if (!r.rows.length) {
+        const err = new Error('حد تاني كان بيحفظ نفس البيانات في نفس اللحظة، فالتعديل ده ما اتحفظش. جرّب تاني.');
+        err.status = 409;
+        err.conflict = true;
+        throw err;
+      }
+      const stamp = String(r.rows[0].updated_at);
+      cachePut(id, stamp, clone(data));
+      stampDoc(data, stamp);
+      return stamp;
     },
     async listCenters() {
       const r = await q(`SELECT c.id, c.code, c.name, c.created_at, c.plan, c.plan_expires_at,
