@@ -19,7 +19,7 @@ const { createEngine } = engineCjs;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8080);
-const BUILD = 'secure-2026-12-19d';
+const BUILD = 'secure-2026-12-19e';
 const COOKIE = 'sc_session';
 const SESSION_DAYS = 30;
 
@@ -255,15 +255,23 @@ async function acquireCenterLock(id) {
   const prev = locks.get(id) || Promise.resolve();
   let release;
   const next = new Promise((r) => { release = r; });
-  locks.set(id, prev.then(() => next));
+  const chain = prev.then(() => next);
+  locks.set(id, chain);
   await prev;
   let done = false;
-  return () => {
+  const unlock = () => {
     if (done) return;
     done = true;
+    clearTimeout(guard);
     release();
-    if (locks.get(id) === next) locks.delete(id);
+    if (locks.get(id) === chain) locks.delete(id);
   };
+  // a request that never finishes must never park a centre's writes for ever
+  const guard = setTimeout(() => {
+    console.error('centre lock held over 60s, releasing:', id);
+    unlock();
+  }, 60000);
+  return unlock;
 }
 
 async function withCenterLock(id, fn) {
@@ -582,6 +590,22 @@ async function handleApi(req, res, url) {
   // the same copy, both change it, and the later save silently erases the earlier
   // one: an invoice or a payment vanishing because a colleague saved at the same
   // second. Reads stay lock-free and keep serving from the cache.
+  if (method !== 'GET' && method !== 'HEAD') {
+    // One write at a time per centre, from the moment its copy of the document is
+    // read until it is saved: otherwise two requests read the same copy, both
+    // change it, and the later save erases the earlier one, silently losing an
+    // invoice or a payment. Reads stay lock-free. The lock is always released.
+    const unlock = await acquireCenterLock(session.center_id);
+    try {
+      return await handleCentreRequest(req, res, url, session, method, p, body, token);
+    } finally {
+      unlock();
+    }
+  }
+  return handleCentreRequest(req, res, url, session, method, p, body, token);
+}
+
+async function handleCentreRequest(req, res, url, session, method, p, body, token) {
   const center = await store.getCenterById(session.center_id);
   if (!center) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولًا.' });
   const doc = center.data;
@@ -1790,7 +1814,7 @@ async function handleApi(req, res, url) {
     const engine = createEngine(doc, session.user_id, makeHooks(ctx));
     let created;
     try {
-      created = await withCenterLock(center.id, () => engine.api('/api/students', {
+      created = await engine.api('/api/students', {
         method: 'POST',
         body: JSON.stringify({
           name,
@@ -1798,7 +1822,7 @@ async function handleApi(req, res, url) {
           guardian_phone: String(body.guardian_phone || '').trim(),
           groups: [{ group_id: group.id, fee: Number(group.default_fee || 0), discount: 0, billing_cycle: group.billing_cycle || 'monthly' }],
         }),
-      }));
+      });
     } catch (err) {
       return sendJson(res, 400, { error: (err && err.message) || 'تعذر إضافة الطالب.' });
     }
@@ -1882,7 +1906,7 @@ async function handleApi(req, res, url) {
     });
     let out;
     try {
-      out = await withCenterLock(center.id, () => importTable({ kind, rows, doc, callApi }));
+      out = await importTable({ kind, rows, doc, callApi });
     } catch (err) {
       return sendJson(res, 400, { error: (err && err.message) || 'تعذر الاستيراد.' });
     }
@@ -1951,10 +1975,10 @@ async function handleApi(req, res, url) {
   const engine = createEngine(doc, session.user_id, makeHooks(ctx));
   let result;
   try {
-    result = await withCenterLock(center.id, async () => engine.api(p + url.search, {
+    result = await engine.api(p + url.search, {
       method,
       body: method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(body || {}),
-    }));
+    });
   } catch (err) {
     const status = err && err.status ? err.status : 400;
     return sendJson(res, status, { error: (err && err.message) || 'حصل خطأ.' });
@@ -1985,6 +2009,7 @@ async function handleApi(req, res, url) {
   }
   return sendJson(res, 200, result === undefined ? { ok: true } : result);
 }
+
 
 /* ------------------------------------------------------------------ admin */
 // An admin session is a random token kept on the server, not a value derived
