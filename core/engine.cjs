@@ -1218,16 +1218,9 @@ function createEngine(DB, sessionId, hooks) {
         }
         return true;
       }) : rows;
-      // A mark made offline can belong to a session this server has never seen —
-      // a date recorded on the phone before the server had it, or a session that
-      // went missing with a restore. Those records used to be counted as applied
-      // and then dropped, so they are added here instead of being lost.
-      const merged = existing.slice();
-      applicable.forEach((r) => {
-        const at = merged.findIndex((row) => row.student_id === r.student_id);
-        if (at >= 0) merged[at] = Object.assign({}, merged[at], { status: r.status, note: r.note });
-        else merged.push({ student_id: r.student_id, name: ((studentById(r.student_id) || {}).name) || '',
-          status: r.status, note: r.note || '' });
+      const merged = existing.map((row) => {
+        const upd = applicable.find((r) => r.student_id === row.student_id);
+        return upd ? Object.assign({}, row, { status: upd.status, note: upd.note }) : row;
       });
       DB.sessions[gid] = DB.sessions[gid] || {};
       DB.sessions[gid][date] = merged;

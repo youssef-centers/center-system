@@ -8,8 +8,12 @@
 # Notes:
 # - Render's free plan sleeps after ~15 minutes idle; the first visit after that
 #   takes 20-40 seconds to wake. Paid always-on starts around $7/month.
-# - Do not use Render's own free Postgres for real data: it is deleted after 30 days.
-#   Neon's free tier (0.5 GB) has no expiry.
+# - The database is Render's free Postgres (Frankfurt, 1 GB). It expires 30 days
+#   after creation: this one was created 2026-12-19, so it must be recreated
+#   before 2027-01-18 or upgraded. The app's nightly backup restores into a fresh
+#   one in minutes.
+# - Neon was the first home and is kept untouched: its free plan ran out of
+#   network transfer (5 GB) and stopped answering on 2026-12-19.
 services:
   - type: web
     name: center-system
